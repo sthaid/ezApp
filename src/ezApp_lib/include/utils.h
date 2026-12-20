@@ -232,11 +232,6 @@ int util_start_playbackcapture(void);
 int util_get_playbackcapture_audio(float *array, int num_array_elements);
 void util_stop_playbackcapture(void);
 
-// Take a picture using the Android camera.
-// The file is saved in "tmp/photo.jpg"
-// Returns 0 for success.
-int util_take_photo(void);
-
 // In-app camera live preview (upright 32-bit RGBA), hardware zoom, and still JPEG capture.
 // - util_camera_open: opens camera and starts live preview; returns upright RGBA preview
 //   width/height and supported zoom range (all output pointers are optional/may be NULL).

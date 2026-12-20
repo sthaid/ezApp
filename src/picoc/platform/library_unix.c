@@ -1444,15 +1444,6 @@ void Util_get_playbackcapture_audio(struct ParseState *Parser, struct Value *Ret
 // utils camera support
 //
 
-void Util_take_photo(struct ParseState *Parser, struct Value *ReturnValue,
-        struct Value **Param, int NumArgs)
-{
-    int rc;
-
-    rc = util_take_photo();
-    ReturnValue->Val->Integer = rc;
-}
-
 void Util_camera_open(struct ParseState *Parser, struct Value *ReturnValue,
         struct Value **Param, int NumArgs)
 {
@@ -1598,7 +1589,6 @@ struct LibraryFunction UtilsFunctions[] = {
     { Util_stop_playbackcapture,      "void util_stop_playbackcapture(void);" },
     { Util_get_playbackcapture_audio, "void util_get_playbackcapture_audio(float *array, int num_array_elements);" },
     // camera support
-    { Util_take_photo,          "int util_take_photo(void);" },
     { Util_camera_open,         "int util_camera_open(int *w, int *h, double *min_zoom, double *max_zoom);" },
     { Util_camera_get_frame,    "int util_camera_get_frame(unsigned int *rgba_pixels);" },
     { Util_camera_set_zoom,     "int util_camera_set_zoom(double zoom);" },

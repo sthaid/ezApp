@@ -963,6 +963,8 @@ static double test_cam_zoom = 1.0;
 static long   test_last_frame_us = 0;
 static int    test_frame_cnt = 0;
 
+static void remove_trailing_newline(char *s);
+
 int util_camera_open(int *w_optional, int *h_optional,
                      double *min_zoom_optional, double *max_zoom_optional)
 {
@@ -1041,17 +1043,78 @@ int util_camera_set_zoom(double zoom)
     return 0;
 }
 
+// This rouitne simulates taking a photo by creating a copy of 
+// a test photo that is found in the $HOME/ezApp_test_photos/ directory.
 int util_camera_take_photo(void)
 {
     if (!test_cam_open) {
         return -1;
     }
-    return util_take_photo();
+
+    #define MAX_JPG_FILES 10
+    static bool first_call = true;
+    static char *jpg_files[MAX_JPG_FILES];
+    static int max_jpg_files;
+    static int idx;
+
+    char *file;
+    char  cmd[200];
+    int   rc;
+
+    // on first call make list of test jpg files that are in dir $HOME/ezApp_test_photos
+    if (first_call) {
+        FILE *fp;
+        char s[200];
+
+        first_call = false;
+
+        fp = popen(" find $HOME/ezApp_test_photos/ -type f -name \"*.jpg\"", "r");
+        while (fgets(s, sizeof(s), fp) != NULL) {
+            remove_trailing_newline(s);
+            jpg_files[max_jpg_files++] = strdup(s);
+            if (max_jpg_files == MAX_JPG_FILES) {
+                break;
+            }
+        }
+        pclose(fp);
+
+        //for (int i = 0; i < max_jpg_files; i++) {
+        //    INFO("jpg test file: %s\n", jpg_files[i]);
+        //}
+    }
+
+    // return error if there are no jpg test files found
+    if (max_jpg_files == 0) {
+        ERROR("no jpg test files\n");
+        return -1;
+    }
+
+    // copy one of the jpg test files to tmp/photos.jpg;
+    // advance idx so that the next call will copy a different jpg test file
+    file = jpg_files[idx++ % max_jpg_files];
+    INFO("file %s\n", file);
+    sprintf(cmd, "cp %s tmp/photo.jpg", file);
+    rc = system(cmd);
+    rc = WEXITSTATUS(rc);
+    if (rc != 0) {
+        return -1;
+    }
+
+    // success
+    return 0;
 }
 
 void util_camera_close(void)
 {
     test_cam_open = false;
+}
+
+static void remove_trailing_newline(char *s)
+{
+    int len = strlen(s);
+    if (len > 0 && s[len-1] == '\n') {
+        s[len-1] = '\0';
+    }
 }
 
 #endif
