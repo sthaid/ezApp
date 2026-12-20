@@ -1599,180 +1599,194 @@ static void page_13_draw(void)
 
 // -----------------  PAGE 14: CAMERA  ------------------------
 
-#define EVID_TAKE_PHOTO  10
-#define EVID_RESET_PHOTO 11
+#define EVID_TAKE_PHOTO        10
+#define EVID_RESET_ZOOM        11
+#define EVID_TOGGLE_TEST_MODE  12
 
+int             w, h;
+double          min_zoom, max_zoom, zoom;
+unsigned int   *pixels;  // xxx type
 sdlx_texture_t *t;
-double          xc, yc, scale;
-int             jpeg_w, jpeg_h;
+sdlx_texture_t *t_photo;
+long            test_time_of_last_test_photo;
+int             test_photo_cnt;
+bool            test_mode;
+
+static void take_photo(void);
 
 static void page_14_init(void)
 {
-    // nothing needed
+    int rc;
+
+    rc = util_camera_open(&w, &h, &min_zoom, &max_zoom);
+    printf("I %s: page_14_init w=%d h=%d min_zoom=%f max_zoom=%f\n",
+        progname, w, h, min_zoom, max_zoom);
+
+    if (rc != 0) {
+        printf("E %s: page_14_init failed to open camera\n", progname);
+        return;
+    }
+
+    pixels = calloc(w*h, 4);
+    t = sdlx_create_texture(w, h);
+    zoom = 1;
+    test_time_of_last_test_photo = util_microsec_timer();
+    test_photo_cnt = 0;
+    test_mode = false;
 }
 
 static void page_14_exit(void)
 {
     printf("I %s: page_14_exit cleaning up\n", progname);
-    if (t) {
-        sdlx_destroy_texture(t);
-        t = NULL;
-    }
+
+    util_camera_close();
+
+    free(pixels);
+    pixels = NULL;
+
+    sdlx_destroy_texture(t);
+    t = NULL;
+
+    sdlx_destroy_texture(t_photo);
+    t_photo = NULL;
 }
 
 static void page_14_draw(void)
 {
-    sdlx_loc_t src, dest;
-    sdlx_loc_t *loc;
+    int rc;
+    sdlx_loc_t dest, *loc;
 
-    // it image texture exists, and jpeg_w/h variables are sane then
-    // determine image scaling/panning, and render the image
-    if (t != NULL && jpeg_w > 0 && jpeg_h > 0) {
-        bool ctr_adjusted = false;
-
-        // determine the image src area that will be displayed, 
-        // based on xc,yc (center coord), and scale variables
-        src.x = xc - jpeg_w / 2 * scale;
-        src.y = yc - jpeg_h / 2 * scale;
-        src.w = jpeg_w * scale;
-        src.h = jpeg_h * scale;
-
-        // if src region extends beyond the bounds of the image
-        // then adjust src to keep it within the image bounds
-        if (src.x < 0) {
-            xc = jpeg_w / 2 * scale;
-            ctr_adjusted = true;
-        } else if (src.x + src.w >= jpeg_w) {
-            xc = jpeg_w - jpeg_w / 2 * scale;
-            ctr_adjusted = true;
-        }
-
-        if (src.y < 0) {
-            yc = jpeg_h / 2 * scale;
-            ctr_adjusted = true;
-        } else if (src.y + src.h >= jpeg_h) {
-            yc = jpeg_h - jpeg_h / 2 * scale;
-            ctr_adjusted = true;
-        }
-
-        if (ctr_adjusted) {
-            src.x = xc - jpeg_w / 2 * scale;
-            src.y = yc - jpeg_h / 2 * scale;
-        }
-
-        // determine the dest area to which the image will be displayed
-        dest.x = 0;
-        dest.y = 0;
-        if (orientation == PORTRAIT) {
-            dest.w = 1000;
-            dest.h = 1000 * ((double)jpeg_h / jpeg_w);
-        } else {
-            dest.h = 1000;
-            dest.w = 1000 * ((double)jpeg_w / jpeg_h);
-        }
-
-        // display the image src area to the display dest area
-        sdlx_render_texture(t, &src, &dest);
+    rc = util_camera_get_frame(pixels);
+    if (rc == 1) {
+        sdlx_set_texture_pixels(t, pixels);
+    } else {
+        printf("E %s: page_14_draw get frame rc=%d\n", progname, rc);
     }
 
-    // register events to TAKE_PHOTO, and RESET_PHOTO pan/zoom
-    loc = sdlx_render_printf_ex(sdlx_win_width-5*sdlx_char_width_dflt, sdlx_win_height-2*sdlx_char_height_dflt, 
+    dest.x = 0;
+    dest.y = 0;
+    dest.w = 1000;
+    dest.h = 1333;
+    sdlx_render_texture(t, NULL, &dest);
+
+    if (t_photo) {
+        dest.x = 0;
+        dest.y = 1400;
+        dest.w = 400;
+        dest.h = 600;  
+        sdlx_render_texture(t_photo, NULL, &dest);
+    }
+
+    sdlx_register_event(NULL, EVID_PINCH);
+
+    loc = sdlx_render_printf_ex(sdlx_win_width-5*sdlx_char_width_dflt, 1400,
+                                 FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE, "RESET");
+    sdlx_register_event(loc, EVID_RESET_ZOOM);
+
+    loc = sdlx_render_printf_ex(sdlx_win_width-5*sdlx_char_width_dflt, 1600,
                                  FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE, "TAKE");
     sdlx_register_event(loc, EVID_TAKE_PHOTO);
 
-    loc = sdlx_render_printf_ex(sdlx_win_width-5*sdlx_char_width_dflt, sdlx_win_height-4*sdlx_char_height_dflt, 
-                                 FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE, "RESET");
-    sdlx_register_event(loc, EVID_RESET_PHOTO);
+    loc = sdlx_render_printf_ex(sdlx_win_width-5*sdlx_char_width_dflt, 1800,
+                                 FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE, "TEST");
+    sdlx_register_event(loc, EVID_TOGGLE_TEST_MODE);
 
-    // register for MOTION and PINCH events
-    sdlx_register_event(NULL, EVID_MOTION);
-    sdlx_register_event(NULL, EVID_PINCH);
+    if (test_mode) {
+        if (util_microsec_timer() - test_time_of_last_test_photo > 3000000) {
+            take_photo();
+            test_time_of_last_test_photo = util_microsec_timer();
+            test_photo_cnt++;
+            printf("I %s: test_photo_cnt %d\n", progname, test_photo_cnt);
+        }
+        sdlx_render_printf(sdlx_win_width-5*sdlx_char_width_dflt, 1900, "%d", test_photo_cnt);
+    }
 }
 
 static void page_14_process_event(sdlx_event_t *ev)
 {
     int rc;
-    unsigned int *out_pixels;
 
     switch (ev->event_id) {
     case EVID_TAKE_PHOTO:
-        // take the photo, this should create file tmp/photo.hpg
-        printf("I %s: calling take_photo\n", progname);
-        rc = util_take_photo();
-        if (rc != 0) {
-            printf("E %s: util_take_photo failed\n", progname);
-            break;
-        }
-        printf("I %s: back from take_photo\n", progname);
-
-        // decode photo.jpg, this call returns out_pixels,
-        rc = util_decode_jpeg_to_raw("tmp", "photo.jpg", &jpeg_w, &jpeg_h, &out_pixels);
-        if (rc != 0) {
-            printf("E %s: failed to decode JPEG file, %s\n", progname, strerror(errno));
-            util_delete_file("tmp", "photo.jpg");
-            break;
-        }
-        printf("I %s: decode JPEG okay, w/h=%d,%d\n", progname, jpeg_w, jpeg_h);
-
-        // done with photo.jpg, delete it
-        util_delete_file("tmp", "photo.jpg");
-
-        // if the texture 't' is already allocated, but has the wrong dimensions, then
-        // destroy texture 't'
-        if (t != NULL) {
-            int w, h;
-            sdlx_query_texture(t, &w, &h);
-            if (w != jpeg_w || h != jpeg_h) {
-                sdlx_destroy_texture(t);
-                t = NULL;
-            }
-        }
-
-        // if t is NULL then create texture
-        if (t == NULL) {
-            printf("I %s: creating texture %d %d\n", progname, jpeg_w, jpeg_h);
-            t = sdlx_create_texture(jpeg_w, jpeg_h);
-            if (t == NULL) {
-                printf("E %s: failed to create texture\n", progname);
-                free(out_pixels);
-                break;
-            }
-        }
-
-        // set the pixel values, that had been extrackted from photo.jpg, to the texture
-        sdlx_set_texture_pixels(t, out_pixels);
-        printf("I %s: after call to sdlx_set_texture_pixels\n", progname);
-
-        // now done with pixels
-        free(out_pixels);
-
-        // init values that control the photo display center and scale
-        xc = jpeg_w / 2;
-        yc = jpeg_h / 2;
-        scale = 1;
+        take_photo();
         break;
-    case EVID_MOTION: {
-        double k;
-
-        if (orientation == PORTRAIT) {
-            k = (double)jpeg_w / sdlx_win_width;
-        } else {
-            k = (double)jpeg_h / sdlx_win_height;
-        }
-        xc -= ev->u.motion.xrel * scale * k;
-        yc -= ev->u.motion.yrel * scale * k;
-        break; }
     case EVID_PINCH:
-        if (ev->u.pinch.scale == 0) break;
-        scale /= ev->u.pinch.scale;
-        if (scale > 1) scale = 1;
+        zoom *= ev->u.pinch.scale;
+        if (zoom < min_zoom) zoom = min_zoom;
+        if (zoom > max_zoom) zoom = max_zoom;
+
+        printf("I %s: page_14_process_event setting zoom %0.3f\n", progname, zoom);
+        rc = util_camera_set_zoom(zoom);
+        if (rc != 0) {
+            printf("E %s: page_14_process_event set zoom failed\n", progname);
+            break;
+        }
         break;
-    case EVID_RESET_PHOTO:
-        xc = jpeg_w / 2;
-        yc = jpeg_h / 2;
-        scale = 1;
+    case EVID_RESET_ZOOM:
+        zoom = 1;
+        util_camera_set_zoom(zoom);
+        break;
+    case EVID_TOGGLE_TEST_MODE:
+        test_mode = !test_mode;
         break;
     }
+}
+
+static void take_photo(void)
+{
+    int rc, jpeg_w, jpeg_h;
+    unsigned int *out_pixels;
+
+    // take the photo, this should create file tmp/photo.hpg
+    printf("I %s: page_14_process_event TAKE_PHOTO\n", progname);
+    rc = util_camera_take_photo();
+    if (rc != 0) {
+        printf("E %s: util_take_photo failed\n", progname);
+        return;
+    }
+    printf("I %s: back from util_camera_take_photo\n", progname);
+
+    // decode photo.jpg, this call returns out_pixels,
+    rc = util_decode_jpeg_to_raw("tmp", "photo.jpg", &jpeg_w, &jpeg_h, &out_pixels);
+    if (rc != 0) {
+        printf("E %s: failed to decode JPEG file, %s\n", progname, strerror(errno));
+        util_delete_file("tmp", "photo.jpg");
+        return;
+    }
+    printf("I %s: decode JPEG okay, w/h=%d,%d\n", progname, jpeg_w, jpeg_h);
+
+    // done with photo.jpg, delete it
+    util_delete_file("tmp", "photo.jpg");
+
+    // if the texture 't_photo' is already allocated, but has the wrong dimensions, then
+    // destroy texture 't_photo'
+    if (t_photo != NULL) {
+        int w, h;
+        sdlx_query_texture(t_photo, &w, &h);
+        if (w != jpeg_w || h != jpeg_h) {
+            sdlx_destroy_texture(t_photo);
+            t_photo = NULL;
+        }
+    }
+
+    // if t_photo is NULL then create texture
+    if (t_photo == NULL) {
+        printf("I %s: creating texture %d %d\n", progname, jpeg_w, jpeg_h);
+        t_photo = sdlx_create_texture(jpeg_w, jpeg_h);
+        if (t_photo == NULL) {
+            printf("E %s: failed to create texture\n", progname);
+            free(out_pixels);
+            return;
+        }
+    }
+
+    // set the pixel values, that had been extrackted from photo.jpg, to the t_photo texture
+    sdlx_set_texture_pixels(t_photo, out_pixels);
+    printf("I %s: after call to sdlx_set_texture_pixels\n", progname);
+    free(out_pixels);
+
+    // reset zoom
+    zoom = 1;
 }
 
 // -----------------  PAGE 15: PINCH  -------------------------

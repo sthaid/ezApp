@@ -237,6 +237,24 @@ void util_stop_playbackcapture(void);
 // Returns 0 for success.
 int util_take_photo(void);
 
+// In-app camera live preview (upright 32-bit RGBA), hardware zoom, and still JPEG capture.
+// - util_camera_open: opens camera and starts live preview; returns upright RGBA preview
+//   width/height and supported zoom range (all output pointers are optional/may be NULL).
+//   Returns 0 on success, -1 on failure.
+// - util_camera_get_frame: copies latest upright 32-bit RGBA preview frame (w * h unsigned ints,
+//   matching sdlx_set_texture_pixels) into rgba_pixels.
+//   Returns 1 if a new frame was copied, 0 if no new frame is available yet, -1 on error.
+// - util_camera_set_zoom: sets camera zoom ratio (clamped to [min_zoom, max_zoom]) for both
+//   live preview and still photos. Returns 0 on success, -1 on failure.
+// - util_camera_take_photo: captures a full-resolution JPEG photo at current zoom/3A to
+//   "tmp/photo.jpg". Returns 0 on success, -1 on failure.
+// - util_camera_close: stops live preview and releases camera resources.
+int  util_camera_open(int *w_optional, int *h_optional, double *min_zoom_optional, double *max_zoom_optional);
+int  util_camera_get_frame(unsigned int *rgba_pixels);
+int  util_camera_set_zoom(double zoom);
+int  util_camera_take_photo(void);
+void util_camera_close(void);
+
 // Convert a jpg file to raw 32 bit RGBA pixel format.
 // Caller must free out_pixels.
 // Returns 0 for success.

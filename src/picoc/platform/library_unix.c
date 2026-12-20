@@ -1453,6 +1453,54 @@ void Util_take_photo(struct ParseState *Parser, struct Value *ReturnValue,
     ReturnValue->Val->Integer = rc;
 }
 
+void Util_camera_open(struct ParseState *Parser, struct Value *ReturnValue,
+        struct Value **Param, int NumArgs)
+{
+    int    *w        = Param[0]->Val->Pointer;
+    int    *h        = Param[1]->Val->Pointer;
+    double *min_zoom = Param[2]->Val->Pointer;
+    double *max_zoom = Param[3]->Val->Pointer;
+    int     rc;
+
+    rc = util_camera_open(w, h, min_zoom, max_zoom);
+    ReturnValue->Val->Integer = rc;
+}
+
+void Util_camera_get_frame(struct ParseState *Parser, struct Value *ReturnValue,
+        struct Value **Param, int NumArgs)
+{
+    unsigned int *rgba_pixels = Param[0]->Val->Pointer;
+    int           rc;
+
+    rc = util_camera_get_frame(rgba_pixels);
+    ReturnValue->Val->Integer = rc;
+}
+
+void Util_camera_set_zoom(struct ParseState *Parser, struct Value *ReturnValue,
+        struct Value **Param, int NumArgs)
+{
+    double zoom = Param[0]->Val->FP;
+    int    rc;
+
+    rc = util_camera_set_zoom(zoom);
+    ReturnValue->Val->Integer = rc;
+}
+
+void Util_camera_take_photo(struct ParseState *Parser, struct Value *ReturnValue,
+        struct Value **Param, int NumArgs)
+{
+    int rc;
+
+    rc = util_camera_take_photo();
+    ReturnValue->Val->Integer = rc;
+}
+
+void Util_camera_close(struct ParseState *Parser, struct Value *ReturnValue,
+        struct Value **Param, int NumArgs)
+{
+    util_camera_close();
+}
+
 void Util_decode_jpeg_to_raw(struct ParseState *Parser, struct Value *ReturnValue,
         struct Value **Param, int NumArgs)
 {
@@ -1551,6 +1599,11 @@ struct LibraryFunction UtilsFunctions[] = {
     { Util_get_playbackcapture_audio, "void util_get_playbackcapture_audio(float *array, int num_array_elements);" },
     // camera support
     { Util_take_photo,          "int util_take_photo(void);" },
+    { Util_camera_open,         "int util_camera_open(int *w, int *h, double *min_zoom, double *max_zoom);" },
+    { Util_camera_get_frame,    "int util_camera_get_frame(unsigned int *rgba_pixels);" },
+    { Util_camera_set_zoom,     "int util_camera_set_zoom(double zoom);" },
+    { Util_camera_take_photo,   "int util_camera_take_photo(void);" },
+    { Util_camera_close,        "void util_camera_close(void);" },
     { Util_decode_jpeg_to_raw,  "int util_decode_jpeg_to_raw(char *dir, char *file, int* out_width, int* out_height, unsigned int** out_pixels);" },
 
     { NULL, NULL } };

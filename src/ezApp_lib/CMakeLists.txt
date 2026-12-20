@@ -13,6 +13,7 @@ set(LIB_SRCS
     utils.c
     utils_openssl.c
     utils_android.cpp
+    utils_camera.c
     utils_jpeg_decode.c
     profile.c
     logging.c

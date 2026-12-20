@@ -92,7 +92,8 @@
         android:allowBackup="false"
         android:theme="@style/AppTheme"
         android:enableOnBackInvokedCallback="false"
-        android:hardwareAccelerated="true" >
+        android:hardwareAccelerated="true"
+        android:gwpAsanMode="always" >
 
         <!-- Example of setting SDL hints from AndroidManifest.xml:
         <meta-data android:name="SDL_ENV.SDL_ANDROID_TRAP_BACK_BUTTON" android:value="0"/>

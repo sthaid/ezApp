@@ -276,7 +276,7 @@ void sdlx_clear_texture(sdlx_texture_t *t, sdlx_color_t color);
 void sdlx_color_mod_texture(sdlx_texture_t *t, float r, float g, float b);
 
 // Copy pixels to the texture. The pixels arg must contain texture_w * texture_h pixels.
-void sdlx_set_texture_pixels(sdlx_texture_t *t, unsigned int *pixels);
+void sdlx_set_texture_pixels(sdlx_texture_t *t, unsigned int *pixels);  // xxx type
 // Returns array containing the texture pixels; optionally returns texture width & height.
 // Caller must free the returned pixels array.
 unsigned int *sdlx_get_texture_pixels(sdlx_texture_t *t, int *w_optional, int *h_optional);
