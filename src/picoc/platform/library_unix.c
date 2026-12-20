@@ -843,6 +843,10 @@ typedef struct { \n\
 #define COLOR_GRAY         0xff808080 \n\
 #define COLOR_DARK_GRAY    0xff404040 \n\
 \n\
+/* sdlx_wavelength_to_color */ \n\
+#define MIN_WAVELEN  380.0 \n\
+#define MAX_WAVELEN  780.0 \n\
+\n\
 /* video fonts */ \n\
 #define FONT_TINY     40   /* 40 chars fit in display width */ \n\
 #define FONT_SMALL    30   /* 30 chars fit in display width */ \n\

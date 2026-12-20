@@ -274,7 +274,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     private static ezApp_media_fgsvc mezApp_media_fgsvc;
     private static boolean           mezApp_media_fgsvc_isbound = false;
     private static int               mezApp_media_start_result;
-    private static int               mezApp_image_capture_result;
     private static final int         REQUEST_RECORD_MEDIA  = 1234;
     private static final int         REQUEST_IMAGE_CAPTURE = 1235;
     // result code values
@@ -282,11 +281,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     // . RESULT_CANCELLED  = 0   defined by android
     // . RESULT_FIRST_USER = 1   user defined result codes are 1 and greater
     private static final int         RESULT_FAILED                     = 1;
-    private static final int         RESULT_NO_CAMERA                  = 2;
     private static final int         RESULT_FAILED_TO_CREATE_PHOTO_JPG = 3;
     private static final int         RESULT_NOT_SET                    = 99;
-    // xxx
-    //public native void notifyCameraFinishedAndOpenKeyboard();
 
     public static SDLGenericMotionListener_API14 getMotionListener() {
         if (mMotionListener == null) {
@@ -781,79 +777,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         return 0;
     }
 
-    // EZAPP take picture
-    public double take_photo() {
-        // preset result to RESULT_NOT_SET
-        mezApp_image_capture_result = RESULT_NOT_SET;
-
-        // check if the app has camera permission
-        if (ContextCompat.checkSelfPermission(mSingleton, Manifest.permission.CAMERA) 
-                != PackageManager.PERMISSION_GRANTED)
-        {
-            Log.e(EZAPP_TAG, "Camera permission not granted");
-            return INVALID_NUMBER;
-        }
-
-        // take picture must be run on the UI thread (ake main thread)
-        mSingleton.runOnUiThread(new Runnable() {
-        @Override
-        public void run() {
-            Intent takePictureIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-
-            // check if there is at least one camera installed on the 
-            // device that can handle the request to take a photo
-            if (takePictureIntent.resolveActivity(mSingleton.getPackageManager()) == null) {
-                Log.e(EZAPP_TAG, "no camera");
-                mezApp_image_capture_result = RESULT_NO_CAMERA;
-                return;
-            }
-
-            // get path for photo file, for example:
-            // /data/data/org.sthaid.ezApp/files/tmp/photo.jpg
-            File baseDir = mSingleton.getFilesDir();
-            File tmpDirectory = new File(baseDir, "tmp");
-            File file = new File(tmpDirectory, "photo.jpg");
-
-            // create new tmp/photo.jpg file
-            try {
-                // ensure the /files/tmp/ directory exists
-                if (!tmpDirectory.exists()) {
-                    tmpDirectory.mkdirs();
-                }
-                // if photo.jpg exists then delete it
-                if (file.exists()) {
-                    file.delete();
-                }
-                // create new photo.jpg
-                file.createNewFile();
-            } catch (IOException e) {
-                Log.e(EZAPP_TAG, "failed to create " + file);
-                mezApp_image_capture_result = RESULT_FAILED_TO_CREATE_PHOTO_JPG;
-                return;
-            }
-
-            // get URI for tmp/photo.jpg, and grant read/write permission
-            Uri file_uri;
-            file_uri = FileProvider.getUriForFile(mSingleton,
-                            "org.libsdl.app.fileprovider",
-                            file);
-            takePictureIntent.putExtra(MediaStore.EXTRA_OUTPUT, file_uri);
-            takePictureIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            takePictureIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-
-            // take the picture;
-            // when completed the mezApp_image_capture_result will be set to RESULT_OK
-            mSingleton.startActivityForResult(takePictureIntent, REQUEST_IMAGE_CAPTURE);
-        }  // end of 'public void run()'
-    });
-
-    return 0;
-    }
-
-    public double take_photo_complete() {
-        return mezApp_image_capture_result;
-    }
-
     // ---- EZAPP END ----
 
     protected void pauseNativeThread() {
@@ -1185,25 +1108,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                 Log.e(EZAPP_TAG, "start media record permission failed, resultCode = " + resultCode);
                 mezApp_media_start_result = RESULT_FAILED;
             }
-        }
-
-        // EZAPP if request was for image capture then set mezApp_image_capture_result
-        if (requestCode == REQUEST_IMAGE_CAPTURE) {
-            if (resultCode == RESULT_OK) {
-                Log.i(EZAPP_TAG, "REQUEST_IMAGE_CAPTURE okay, resoltCode = " + resultCode);
-                mezApp_image_capture_result = RESULT_OK;
-            } else {
-                Log.e(EZAPP_TAG, "REQUEST_IMAGE_CAPTURE failed, resoltCode = " + resultCode);
-                mezApp_image_capture_result = RESULT_FAILED;
-            }
-            // xxx
-            //mSurface.post(new Runnable() {
-            //    @Override
-            //    public void run() {
-            //        // Explicitly call it using the outer class context
-            //        SDLActivity.this.notifyCameraFinishedAndOpenKeyboard();
-            //    }
-            //});
         }
 
         if (mFileDialogState != null && mFileDialogState.requestCode == requestCode) {

@@ -118,10 +118,13 @@ void sdlx_display_present(void);
 #define COLOR_GRAY        ((sdlx_color_t)( 128  |  128<<8 |  128<<16 |  255<<24 ))
 #define COLOR_DARK_GRAY   ((sdlx_color_t)(  64  |   64<<8 |   64<<16 |  255<<24 ))
 
+// wavelength range of the visible spectrum
+#define MIN_WAVELEN  380.0  // deep violet
+#define MAX_WAVELEN  780.0  // deep red
+
 // The sdlx_color_t is the 32 bit RGBA value.
 // These routines perform their function and return the 32 bit sdlx_color_t (RGBA) value.
 // Example: sdlx_create_color(255,0,0,255) is equivalent to the above '#define COLOR_RED'.
-// Wavelength range is 380 to 780 nanometers. xxx add defines
 sdlx_color_t sdlx_create_color(int r, int g, int b, int a);
 sdlx_color_t sdlx_scale_color(sdlx_color_t color, double intensity);
 sdlx_color_t sdlx_set_color_alpha(sdlx_color_t color, int alpha);
@@ -276,7 +279,7 @@ void sdlx_clear_texture(sdlx_texture_t *t, sdlx_color_t color);
 void sdlx_color_mod_texture(sdlx_texture_t *t, float r, float g, float b);
 
 // Copy pixels to the texture. The pixels arg must contain texture_w * texture_h pixels.
-void sdlx_set_texture_pixels(sdlx_texture_t *t, unsigned int *pixels);  // xxx type
+void sdlx_set_texture_pixels(sdlx_texture_t *t, unsigned int *pixels);
 // Returns array containing the texture pixels; optionally returns texture width & height.
 // Caller must free the returned pixels array.
 unsigned int *sdlx_get_texture_pixels(sdlx_texture_t *t, int *w_optional, int *h_optional);

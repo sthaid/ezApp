@@ -663,9 +663,9 @@ static void page_4_draw(void)
     color = sdlx_scale_color(COLOR_YELLOW, inten);
     sdlx_render_fill_rect(100, 800, 100, 100, color);
 
-    static double wavelen = 780;  // xxx use #defines for min,max wavelen
+    static double wavelen = MAX_WAVELEN;
     wavelen -= 2;
-    if (wavelen < 380) wavelen = 780;
+    if (wavelen < MIN_WAVELEN) wavelen = MAX_WAVELEN;
     color = sdlx_wavelength_to_color(wavelen);
     sdlx_render_fill_rect(800, 800, 100, 100, color);
 
@@ -1605,7 +1605,7 @@ static void page_13_draw(void)
 
 int             w, h;
 double          min_zoom, max_zoom, zoom;
-unsigned int   *pixels;  // xxx type
+unsigned int   *pixels;
 sdlx_texture_t *t;
 sdlx_texture_t *t_photo;
 long            test_time_of_last_test_photo;
@@ -1945,9 +1945,6 @@ static void page_16_exit(void)
 
 // -----------------  PAGE 17: SPECTRUM  ----------------------
 
-#define WAVELEN_START 380.0  // xxx make public defines
-#define WAVELEN_END   780.0
-
 static bool is_close(double a, double b)
 {
     return fabs(a-b) < 0.000001;
@@ -1959,10 +1956,10 @@ static void page_17_draw(void)
     int y;
     sdlx_color_t color;
 
-    step = (WAVELEN_END - WAVELEN_START) / 1600;
+    step = (MAX_WAVELEN - MIN_WAVELEN) / 1600;
     y = 200;
 
-    for (wavelength = WAVELEN_START; wavelength < WAVELEN_END; wavelength += step) {
+    for (wavelength = MIN_WAVELEN; wavelength < MAX_WAVELEN; wavelength += step) {
         color = sdlx_wavelength_to_color(wavelength);
         sdlx_render_line(300, y, 999, y, color);
 
@@ -1979,7 +1976,6 @@ static void page_17_draw(void)
 
 // -----------------  PAGE 18: PRINT  -------------------------
 
-// xxx needed?
 static long num;
 
 static void page_18_init(void)
