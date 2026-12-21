@@ -10,14 +10,18 @@ void gallery(void)
     sdlx_loc_t      dest;
     double          y_top = 0;
     bool            del_mode = false;
-    bool            switch_view = false;
+    bool            switch_mode = false;
 
     printf("I %s: gallery starting\n", progname);
 
     // init
     t = sdlx_create_texture(THUMB, THUMB);
 
-    while (!switch_view && !end_program) {
+    // xxx
+    y_last = (max_photos == 0 ? 0 : ((max_photos + 1) / 2 - 1) * SPACING);
+    y_top = y_last - 2 * SPACING;
+
+    while (!switch_mode && !end_program) {
         // init the backbuffer to COLOR_BLACK
         sdlx_display_init(COLOR_BLACK, PORTRAIT);
 
@@ -70,11 +74,10 @@ void gallery(void)
 
         y += 130;
         reg_event_str(0, y, COLOR_LIGHT_BLUE, "Del", EVID_DEL);
-        reg_event_str(CTRLS_W-4*sdlx_char_width_dflt, y, COLOR_LIGHT_BLUE, "View", EVID_VIEW);
 
         sdlx_register_event(NULL, EVID_MOTION);
 
-        sdlx_register_control_events(EVID_STG, "Stg", EVID_TAKE, UNICODE_CIRCLE, EVID_QUIT, "X");
+        sdlx_register_control_events(EVID_STG, "Stg", EVID_MODE_SLCT, "Gallery", EVID_QUIT, "X");
 
         // present the display
         sdlx_display_present();
@@ -124,9 +127,9 @@ void gallery(void)
             case EVID_PGDN:
                 y_top += (3 * SPACING);
                 break;
-            case EVID_VIEW:
-                view = LOCATION_VIEW;
-                switch_view = true;
+            case EVID_MODE_SLCT:
+                mode = (mode + 1) % MAX_MODE;
+                switch_mode = true;
                 break;
             case EVID_STG:
                 settings();

@@ -6,10 +6,10 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <string.h>
-#include <errno.h>
 #include <time.h>
 #include <math.h>
+#include <string.h>
+#include <errno.h>
 
 #include <sdlx.h>
 #include <utils.h>
@@ -31,8 +31,10 @@
 // each photo uses about 5M, so total usage for 5000 photos is about 25G
 #define MAX_PHOTOS 5000
 
-#define GALLERY_VIEW  0
-#define LOCATION_VIEW 1
+#define MAX_MODE           3
+#define MODE_CAMERA        0
+#define MODE_GALLERY_VIEW  1
+#define MODE_LOCATION_VIEW 2
 
 #define ONE_SEC 1000000
 
@@ -41,9 +43,8 @@
 
 #define UNICODE_CIRCLE "\u2b24"  // large filled circle
 
-#define EVID_TAKE              1
+#define EVID_TAKE              1 // xxx check these
 #define EVID_DEL               2
-#define EVID_VIEW              4
 #define EVID_STG               5
 #define EVID_CTR               6
 #define EVID_RST               7
@@ -57,6 +58,7 @@
 #define EVID_MAP_SCALE_PLUS    15
 #define EVID_MAP_SCALE_MINUS   16
 #define EVID_MAP_CENTER        17
+#define EVID_MODE_SLCT         18
 #define EVID_SHOW_PHOTO        100000
 #define EVID_DELETE_PHOTO      200000
 #define EVID_MAP               300000
@@ -95,26 +97,33 @@ char   *progname;
 char   *data_dir;
 
 bool    end_program;
-int     view;
+int     mode;
 
 char    photos_dir[100];
 photo_t photos[MAX_PHOTOS];
 int     max_photos;
 
+int     cam_w;  //xxx needed here?
+int     cam_h;
+double  cam_min_zoom;
+double  cam_max_zoom;
+
 //
 // prototypes
 //
 
+void camera(void);
 void gallery(void);
 void location(void);
 
 int take_photo(void);
 void delete_photo(int idx);
 void show_photo(int idx);
-
-void settings(void);
-
 void find_nearest_city(double req_latitude, double req_longitude,
                        char *city, int sizeof_city, char *state, int sizeof_state);
+
+void generate_shutter_sound_samples(int sample_rate, float **out_samples, int *out_count);
+
+void settings(void);
 
 #endif

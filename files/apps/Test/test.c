@@ -1599,6 +1599,8 @@ static void page_13_draw(void)
 
 // -----------------  PAGE 14: CAMERA  ------------------------
 
+// xxx make this work in landscape
+
 #define EVID_TAKE_PHOTO        10
 #define EVID_RESET_ZOOM        11
 #define EVID_TOGGLE_TEST_MODE  12
@@ -1651,6 +1653,7 @@ static void page_14_exit(void)
     t_photo = NULL;
 }
 
+// xxx names, such as preview
 static void page_14_draw(void)
 {
     int rc;

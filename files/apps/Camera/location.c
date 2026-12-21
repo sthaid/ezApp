@@ -106,7 +106,7 @@ void location(void)
 {
     sdlx_event_t event;
     int          y;
-    bool         switch_view = false;
+    bool         switch_mode = false;
 
     printf("I %s: location starting\n", progname);
 
@@ -119,7 +119,7 @@ void location(void)
     display_init_needed = true;
 
     // loop until either reqeusted to switch to gallery view, or end program
-    while (!switch_view && !end_program) {
+    while (!switch_mode && !end_program) {
         // init the backbuffer to COLOR_BLACK
         sdlx_display_init(COLOR_BLACK, PORTRAIT);
 
@@ -144,7 +144,6 @@ void location(void)
         // - DEL and VIEW
         y += 130;
         reg_event_str(0, y, COLOR_LIGHT_BLUE, "Del", EVID_DEL);
-        reg_event_str(CTRLS_W-4*sdlx_char_width_dflt, y, COLOR_LIGHT_BLUE, "View", EVID_VIEW);
         // - MOTION
         sdlx_register_event(NULL, EVID_MOTION);
         // - MAP_SCALE_PLUS, MAP_SCALE_MINUS, MAP_CENTER
@@ -155,7 +154,7 @@ void location(void)
         reg_event_str(MAP_W-COL2X(3.5), MAP_Y, 
                       COLOR_LIGHT_BLUE, "Ctr", EVID_MAP_CENTER);
         // - STG, TAKE, QUIT
-        sdlx_register_control_events(EVID_STG, "Stg", EVID_TAKE, UNICODE_CIRCLE, EVID_QUIT, "X");
+        sdlx_register_control_events(EVID_STG, "Stg", EVID_MODE_SLCT, "Location", EVID_QUIT, "X");
 
         // present the display
         sdlx_display_present();
@@ -256,9 +255,9 @@ void location(void)
             case EVID_PGDN:
                 y_top += (2 * SPACING);
                 break;
-            case EVID_VIEW:
-                view = GALLERY_VIEW;  
-                switch_view = true;
+            case EVID_MODE_SLCT:
+                mode = (mode + 1) % MAX_MODE;
+                switch_mode = true;
                 break;
             case EVID_STG:
                 settings();
