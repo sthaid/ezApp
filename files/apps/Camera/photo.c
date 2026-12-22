@@ -6,18 +6,21 @@ metadata_t *create_and_map_metadata_file(int num);
 
 // ------------------ TAKE PHOTO -----------------------
 
+// xxx name
 int take_photo(void)
 {
-    int rc, num;
+    int num;
     char photo_filename[100];
     metadata_t *md;
 
+// xxx del tmp/photo.jpg on error path
     // if photos array is full then break
     if (max_photos == MAX_PHOTOS) {
         printf("E %s: photos array is full\n", progname);
         return -1;
     }
 
+#if 0
     // take photo; this will create file tmp/photo.jpg
     rc = util_camera_take_photo();  
     if (rc != 0) {
@@ -25,6 +28,7 @@ int take_photo(void)
         sdlx_show_toast("take picture failed");
         return -1;
     }
+#endif
 
     // determine the photo number
     if (max_photos == 0) {
@@ -278,7 +282,7 @@ void show_photo(int idx)
                     scale = 1;
                 }
                 break;
-            case EVID_TAKE: {
+            case EVID_TAKE: { //xxx del
                 rc = take_photo();
                 if (rc != 0) {
                     break;

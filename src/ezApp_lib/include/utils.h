@@ -232,23 +232,38 @@ int util_start_playbackcapture(void);
 int util_get_playbackcapture_audio(float *array, int num_array_elements);
 void util_stop_playbackcapture(void);
 
-// In-app camera live preview (upright 32-bit RGBA), hardware zoom, and still JPEG capture.
-// - util_camera_open: opens camera and starts live preview; returns upright RGBA preview
-//   width/height and supported zoom range (all output pointers are optional/may be NULL).
+// In-app camera live preview (32-bit RGBA), hardware zoom, and still JPEG capture.
+//
+// Orientation / rotate parameter:
+// - Allowed values for rotate are 0, 90, 180, 270.
+// - rotate specifies clockwise rotation in degrees relative to upright portrait
+//   orientation (the camera's hardware sensor orientation is accounted for internally).
+//   For example, rotate=0 gives an upright portrait image; rotate=270 gives an upright
+//   landscape image matching ezApp LANDSCAPE display orientation.
+//
+// - util_camera_open: opens camera and starts live preview.
+//   On success, returns supported zoom range in min_zoom_optional and max_zoom_optional
+//   (either pointer may be NULL). Returns 0 on success, -1 on failure.
+// - util_camera_set_zoom: sets camera zoom ratio (clamped to [min_zoom, max_zoom]) for
+//   both live preview and still photos. Camera must be open.
+// - util_camera_get_preview_frame: returns pointer to the latest 32-bit RGBA_8888
+//   preview frame pixels (matching sdlx_set_texture_pixels), or NULL on error (camera
+//   not open or invalid rotate). Before the first camera frame arrives, returns a
+//   pre-zeroed (opaque black) frame with the expected dimensions. When called between
+//   camera frames, returns the most recent frame (re-rotated if rotate changed).
+//   The returned buffer is allocated by util_camera_open and freed by util_camera_close;
+//   callers must not free it, and its contents remain valid until the next call to
+//   util_camera_get_preview_frame or util_camera_close.
+//   Returns preview frame dimensions in w_optional and h_optional (may be NULL).
+// - util_camera_take_photo: captures a full-resolution JPEG photo at current zoom/3A
+//   and writes it to <dir>/<file> (either dir or file may be NULL, matching util_write_file).
 //   Returns 0 on success, -1 on failure.
-// - util_camera_get_frame: copies latest upright 32-bit RGBA preview frame (w * h unsigned ints,
-//   matching sdlx_set_texture_pixels) into rgba_pixels.
-//   Returns 1 if a new frame was copied, 0 if no new frame is available yet, -1 on error.
-// - util_camera_set_zoom: sets camera zoom ratio (clamped to [min_zoom, max_zoom]) for both
-//   live preview and still photos. Returns 0 on success, -1 on failure.
-// - util_camera_take_photo: captures a full-resolution JPEG photo at current zoom/3A to
-//   "tmp/photo.jpg". Returns 0 on success, -1 on failure.
 // - util_camera_close: stops live preview and releases camera resources.
-int  util_camera_open(int *w_optional, int *h_optional, double *min_zoom_optional, double *max_zoom_optional);
-int  util_camera_get_frame(unsigned int *rgba_pixels);
-int  util_camera_set_zoom(double zoom);
-int  util_camera_take_photo(void);
-void util_camera_close(void);
+int           util_camera_open(double *min_zoom_optional, double *max_zoom_optional);
+void          util_camera_set_zoom(double zoom);
+unsigned int *util_camera_get_preview_frame(int rotate, int *w_optional, int *h_optional);
+int           util_camera_take_photo(int rotate, char *dir, char *file);
+void          util_camera_close(void);
 
 // Convert a jpg file to raw 32 bit RGBA pixel format.
 // Caller must free out_pixels.

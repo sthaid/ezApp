@@ -3,6 +3,13 @@
 #include <utils.h>
 #include <private.h>
 
+#include <sys/stat.h>
+
+static inline bool is_valid_rotate(int rotate)
+{
+    return (rotate == 0 || rotate == 90 || rotate == 180 || rotate == 270);
+}
+
 #ifdef ANDROID
 
 // -----------------  ANDROID (NDK Camera2)  ---------------------------
@@ -17,7 +24,6 @@
 #include <media/NdkImageReader.h>
 
 #include <pthread.h>
-#include <sys/stat.h>
 #include <time.h>
 
 #define MAX_JPEG_DIM          4096
@@ -49,14 +55,12 @@ typedef struct {
     AImageReader_ImageListener            preview_listener;
     AImageReader_ImageListener            jpeg_listener;
 
-    // Selected stream dimensions & orientation
+    // Selected stream dimensions & sensor orientation
     int                            yuv_w;
     int                            yuv_h;
-    int                            out_w;        // upright RGBA width
-    int                            out_h;        // upright RGBA height
     int                            jpeg_w;
     int                            jpeg_h;
-    int                            rotation;     // 0, 90, 180, 270 CW
+    int                            sensor_orient; // 0, 90, 180, 270 CW to upright portrait
 
     // Supported 3A modes
     uint8_t                        af_mode;
@@ -70,12 +74,15 @@ typedef struct {
     float                          current_zoom;
     int32_t                        active_array[4]; // left, top, width, height
 
-    // Double-buffered upright RGBA preview frames
+    // Triple-buffered planar YUV420 + caller-thread RGBA output buffer
     pthread_mutex_t                frame_mutex;
-    unsigned int                  *latest_rgba;
-    unsigned int                  *staging_rgba;
+    uint8_t                       *staging_yuv;  // owned by callback thread
+    uint8_t                       *latest_yuv;   // shared via frame_mutex swap
+    uint8_t                       *convert_yuv;  // owned by caller thread
+    unsigned int                  *out_rgba;     // owned by caller thread, returned to caller
     unsigned long                  frame_seq;
-    unsigned long                  delivered_seq;
+    unsigned long                  out_seq;
+    int                            out_total_rot;
 
     // Still JPEG capture synchronization
     pthread_mutex_t                photo_mutex;
@@ -83,12 +90,17 @@ typedef struct {
     bool                           photo_in_progress;
     bool                           photo_done;
     int                            photo_status;
+    bool                           photo_has_dir;
+    bool                           photo_has_file;
+    char                           photo_dir[200];
+    char                           photo_file[200];
 } camera_ctx_t;
 
 static camera_ctx_t    cam = {
-    .frame_mutex = PTHREAD_MUTEX_INITIALIZER,
-    .photo_mutex = PTHREAD_MUTEX_INITIALIZER,
-    .photo_cond  = PTHREAD_COND_INITIALIZER,
+    .frame_mutex   = PTHREAD_MUTEX_INITIALIZER,
+    .photo_mutex   = PTHREAD_MUTEX_INITIALIZER,
+    .photo_cond    = PTHREAD_COND_INITIALIZER,
+    .out_total_rot = -1,
 };
 static pthread_mutex_t cam_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -248,28 +260,91 @@ static void apply_3a_and_zoom(ACaptureRequest *req)
     }
 }
 
-// Convert YUV_420_888 image to upright 32-bit RGBA_8888 (byte order R, G, B, A).
-static void yuv420_to_rgba_rotated(const uint8_t *y_data, int y_row_stride,
-                                   const uint8_t *u_data, int u_row_stride, int u_pixel_stride,
-                                   const uint8_t *v_data, int v_row_stride, int v_pixel_stride,
-                                   int src_w, int src_h, int rotation,
-                                   unsigned int *dst)
+// Copy YUV_420_888 planes into a tightly-packed planar I420 buffer.
+static void copy_yuv_planes(uint8_t *dst_yuv, int w, int h,
+                            const uint8_t *y_data, int y_row_stride,
+                            const uint8_t *u_data, int u_row_stride, int u_pixel_stride,
+                            const uint8_t *v_data, int v_row_stride, int v_pixel_stride)
 {
+    int uv_w = (w + 1) / 2;
+    int uv_h = (h + 1) / 2;
+    uint8_t *dst_y = dst_yuv;
+    uint8_t *dst_u = dst_y + (size_t)w * (size_t)h;
+    uint8_t *dst_v = dst_u + (size_t)uv_w * (size_t)uv_h;
+
+    if (y_row_stride == w) {
+        memcpy(dst_y, y_data, (size_t)w * (size_t)h);
+    } else {
+        for (int row = 0; row < h; row++) {
+            memcpy(dst_y + (size_t)row * (size_t)w,
+                   y_data + (size_t)row * (size_t)y_row_stride,
+                   (size_t)w);
+        }
+    }
+
+    if (u_pixel_stride == 1 && u_row_stride == uv_w) {
+        memcpy(dst_u, u_data, (size_t)uv_w * (size_t)uv_h);
+    } else if (u_pixel_stride == 1) {
+        for (int row = 0; row < uv_h; row++) {
+            memcpy(dst_u + (size_t)row * (size_t)uv_w,
+                   u_data + (size_t)row * (size_t)u_row_stride,
+                   (size_t)uv_w);
+        }
+    } else {
+        for (int row = 0; row < uv_h; row++) {
+            const uint8_t *src_row = u_data + (size_t)row * (size_t)u_row_stride;
+            uint8_t *d_row = dst_u + (size_t)row * (size_t)uv_w;
+            for (int col = 0; col < uv_w; col++) {
+                d_row[col] = src_row[col * u_pixel_stride];
+            }
+        }
+    }
+
+    if (v_pixel_stride == 1 && v_row_stride == uv_w) {
+        memcpy(dst_v, v_data, (size_t)uv_w * (size_t)uv_h);
+    } else if (v_pixel_stride == 1) {
+        for (int row = 0; row < uv_h; row++) {
+            memcpy(dst_v + (size_t)row * (size_t)uv_w,
+                   v_data + (size_t)row * (size_t)v_row_stride,
+                   (size_t)uv_w);
+        }
+    } else {
+        for (int row = 0; row < uv_h; row++) {
+            const uint8_t *src_row = v_data + (size_t)row * (size_t)v_row_stride;
+            uint8_t *d_row = dst_v + (size_t)row * (size_t)uv_w;
+            for (int col = 0; col < uv_w; col++) {
+                d_row[col] = src_row[col * v_pixel_stride];
+            }
+        }
+    }
+}
+
+// Convert tightly-packed planar YUV420 (I420) image to 32-bit RGBA_8888
+// (byte order R, G, B, A), rotated clockwise by rotation (0, 90, 180, 270).
+static void yuv420_to_rgba_rotated(const uint8_t *yuv, int src_w, int src_h,
+                                   int rotation, unsigned int *dst)
+{
+    int uv_w = (src_w + 1) / 2;
+    int uv_h = (src_h + 1) / 2;
+    const uint8_t *y_data = yuv;
+    const uint8_t *u_data = y_data + (size_t)src_w * (size_t)src_h;
+    const uint8_t *v_data = u_data + (size_t)uv_w * (size_t)uv_h;
+
     int dst_w = (rotation == 90 || rotation == 270) ? src_h : src_w;
 
     for (int sy = 0; sy < src_h; sy++) {
-        const uint8_t *y_row = y_data + sy * y_row_stride;
-        const uint8_t *u_row = u_data + (sy >> 1) * u_row_stride;
-        const uint8_t *v_row = v_data + (sy >> 1) * v_row_stride;
+        const uint8_t *y_row = y_data + (size_t)sy * (size_t)src_w;
+        const uint8_t *u_row = u_data + (size_t)(sy >> 1) * (size_t)uv_w;
+        const uint8_t *v_row = v_data + (size_t)(sy >> 1) * (size_t)uv_w;
 
         if (rotation == 90) {
             int dx = (src_h - 1) - sy;
             unsigned int *col = dst + dx;
             for (int sx = 0; sx < src_w; sx++) {
-                int uv_idx = (sx >> 1);
+                int uv_idx = sx >> 1;
                 int y = y_row[sx];
-                int u = u_row[uv_idx * u_pixel_stride] - 128;
-                int v = v_row[uv_idx * v_pixel_stride] - 128;
+                int u = u_row[uv_idx] - 128;
+                int v = v_row[uv_idx] - 128;
                 int r = clamp_u8(y + ((359 * v) >> 8));
                 int g = clamp_u8(y - ((88 * u + 183 * v) >> 8));
                 int b = clamp_u8(y + ((454 * u) >> 8));
@@ -282,10 +357,10 @@ static void yuv420_to_rgba_rotated(const uint8_t *y_data, int y_row_stride,
             int dx = sy;
             unsigned int *col = dst + dx;
             for (int sx = 0; sx < src_w; sx++) {
-                int uv_idx = (sx >> 1);
+                int uv_idx = sx >> 1;
                 int y = y_row[sx];
-                int u = u_row[uv_idx * u_pixel_stride] - 128;
-                int v = v_row[uv_idx * v_pixel_stride] - 128;
+                int u = u_row[uv_idx] - 128;
+                int v = v_row[uv_idx] - 128;
                 int r = clamp_u8(y + ((359 * v) >> 8));
                 int g = clamp_u8(y - ((88 * u + 183 * v) >> 8));
                 int b = clamp_u8(y + ((454 * u) >> 8));
@@ -299,10 +374,10 @@ static void yuv420_to_rgba_rotated(const uint8_t *y_data, int y_row_stride,
             int dy = (src_h - 1) - sy;
             unsigned int *row = dst + dy * dst_w;
             for (int sx = 0; sx < src_w; sx++) {
-                int uv_idx = (sx >> 1);
+                int uv_idx = sx >> 1;
                 int y = y_row[sx];
-                int u = u_row[uv_idx * u_pixel_stride] - 128;
-                int v = v_row[uv_idx * v_pixel_stride] - 128;
+                int u = u_row[uv_idx] - 128;
+                int v = v_row[uv_idx] - 128;
                 int r = clamp_u8(y + ((359 * v) >> 8));
                 int g = clamp_u8(y - ((88 * u + 183 * v) >> 8));
                 int b = clamp_u8(y + ((454 * u) >> 8));
@@ -314,10 +389,10 @@ static void yuv420_to_rgba_rotated(const uint8_t *y_data, int y_row_stride,
         } else {
             unsigned int *row = dst + sy * dst_w;
             for (int sx = 0; sx < src_w; sx++) {
-                int uv_idx = (sx >> 1);
+                int uv_idx = sx >> 1;
                 int y = y_row[sx];
-                int u = u_row[uv_idx * u_pixel_stride] - 128;
-                int v = v_row[uv_idx * v_pixel_stride] - 128;
+                int u = u_row[uv_idx] - 128;
+                int v = v_row[uv_idx] - 128;
                 int r = clamp_u8(y + ((359 * v) >> 8));
                 int g = clamp_u8(y - ((88 * u + 183 * v) >> 8));
                 int b = clamp_u8(y + ((454 * u) >> 8));
@@ -374,7 +449,7 @@ static void on_preview_image_available(void *context, AImageReader *reader)
         return;
     }
 
-    if (cam.closing || cam.staging_rgba == NULL) {
+    if (cam.closing || cam.staging_yuv == NULL) {
         AImage_delete(image);
         return;
     }
@@ -398,17 +473,18 @@ static void on_preview_image_available(void *context, AImageReader *reader)
         AImage_getPlanePixelStride(image, 1, &u_pixel_stride) == AMEDIA_OK &&
         AImage_getPlanePixelStride(image, 2, &v_pixel_stride) == AMEDIA_OK)
     {
-        yuv420_to_rgba_rotated(y_data, y_row_stride,
-                               u_data, u_row_stride, u_pixel_stride,
-                               v_data, v_row_stride, v_pixel_stride,
-                               img_w, img_h, cam.rotation,
-                               cam.staging_rgba);
+        copy_yuv_planes(cam.staging_yuv, img_w, img_h,
+                        y_data, y_row_stride,
+                        u_data, u_row_stride, u_pixel_stride,
+                        v_data, v_row_stride, v_pixel_stride);
 
         pthread_mutex_lock(&cam.frame_mutex);
-        unsigned int *tmp = cam.latest_rgba;
-        cam.latest_rgba = cam.staging_rgba;
-        cam.staging_rgba = tmp;
-        cam.frame_seq++;
+        if (!cam.closing && cam.latest_yuv != NULL && cam.staging_yuv != NULL) {
+            uint8_t *tmp = cam.latest_yuv;
+            cam.latest_yuv = cam.staging_yuv;
+            cam.staging_yuv = tmp;
+            cam.frame_seq++;
+        }
         pthread_mutex_unlock(&cam.frame_mutex);
     }
 
@@ -424,17 +500,46 @@ static void on_jpeg_image_available(void *context, AImageReader *reader)
         return;
     }
 
+    char photo_dir[200] = { 0 };
+    char photo_file[200] = { 0 };
+    bool has_dir = false;
+    bool has_file = false;
+    bool active = false;
+
+    pthread_mutex_lock(&cam.photo_mutex);
+    active = cam.photo_in_progress && !cam.photo_done;
+    if (active) {
+        has_dir  = cam.photo_has_dir;
+        has_file = cam.photo_has_file;
+        snprintf(photo_dir, sizeof(photo_dir), "%s", cam.photo_dir);
+        snprintf(photo_file, sizeof(photo_file), "%s", cam.photo_file);
+    }
+    pthread_mutex_unlock(&cam.photo_mutex);
+
+    if (!active) {
+        AImage_delete(image);
+        return;
+    }
+
     int result = -1;
     uint8_t *data = NULL;
     int data_len = 0;
 
     if (AImage_getPlaneData(image, 0, &data, &data_len) == AMEDIA_OK && data != NULL && data_len > 0) {
-        mkdir("tmp", 0755);
-        if (util_write_file("tmp", "photo.jpg", data, data_len) == 0) {
-            INFO("camera saved tmp/photo.jpg (%d bytes)\n", data_len);
+        char *p_dir  = has_dir  ? photo_dir  : NULL;
+        char *p_file = has_file ? photo_file : NULL;
+        if (p_dir != NULL && p_dir[0] != '\0' && p_file != NULL && p_file[0] != '\0') {
+            mkdir(p_dir, 0755);
+        }
+        if (util_write_file(p_dir, p_file, data, data_len) == 0) {
+            INFO("camera saved %s%s%s (%d bytes)\n",
+                 p_dir ? p_dir : "", (p_dir && p_file) ? "/" : "",
+                 p_file ? p_file : "", data_len);
             result = 0;
         } else {
-            ERROR("failed to write tmp/photo.jpg (%d bytes)\n", data_len);
+            ERROR("failed to write %s%s%s (%d bytes)\n",
+                  p_dir ? p_dir : "", (p_dir && p_file) ? "/" : "",
+                  p_file ? p_file : "", data_len);
         }
     } else {
         ERROR("failed to read JPEG plane data\n");
@@ -527,12 +632,17 @@ static void camera_close_locked(void)
     }
 
     pthread_mutex_lock(&cam.frame_mutex);
-    free(cam.latest_rgba);
-    free(cam.staging_rgba);
-    cam.latest_rgba = NULL;
-    cam.staging_rgba = NULL;
-    cam.frame_seq = 0;
-    cam.delivered_seq = 0;
+    free(cam.staging_yuv);
+    free(cam.latest_yuv);
+    free(cam.convert_yuv);
+    free(cam.out_rgba);
+    cam.staging_yuv   = NULL;
+    cam.latest_yuv    = NULL;
+    cam.convert_yuv   = NULL;
+    cam.out_rgba      = NULL;
+    cam.frame_seq     = 0;
+    cam.out_seq       = 0;
+    cam.out_total_rot = -1;
     pthread_mutex_unlock(&cam.frame_mutex);
 
     pthread_mutex_lock(&cam.photo_mutex);
@@ -549,8 +659,7 @@ static void camera_close_locked(void)
 
 // -----------------  PUBLIC API (ANDROID)  ----------------------------
 
-int util_camera_open(int *w_optional, int *h_optional,
-                     double *min_zoom_optional, double *max_zoom_optional)
+int util_camera_open(double *min_zoom_optional, double *max_zoom_optional)
 {
     pthread_mutex_lock(&cam_mutex);
 
@@ -583,7 +692,6 @@ int util_camera_open(int *w_optional, int *h_optional,
     // Select rear-facing camera supporting JPEG + YUV_420_888 (fallback to any suitable camera)
     char selected_id[64] = { 0 };
     int  sel_jw = 0, sel_jh = 0, sel_yw = 0, sel_yh = 0;
-    bool found_back = false;
 
     for (int i = 0; i < id_list->numCameras; i++) {
         const char *id = id_list->cameraIds[i];
@@ -606,7 +714,6 @@ int util_camera_open(int *w_optional, int *h_optional,
                 sel_jw = jw; sel_jh = jh;
                 sel_yw = yw; sel_yh = yh;
                 if (is_back) {
-                    found_back = true;
                     ACameraMetadata_free(meta);
                     break;
                 }
@@ -622,7 +729,6 @@ int util_camera_open(int *w_optional, int *h_optional,
         pthread_mutex_unlock(&cam_mutex);
         return -1;
     }
-    (void)found_back;
 
     // Inspect characteristics of selected camera
     ACameraMetadata *meta = NULL;
@@ -633,28 +739,21 @@ int util_camera_open(int *w_optional, int *h_optional,
         return -1;
     }
 
-    // Orientation (EzappActivity is portrait locked)
+    // Hardware sensor orientation relative to upright portrait
     ACameraMetadata_const_entry entry;
     int sensor_orient = 90;
     if (ACameraMetadata_getConstEntry(meta, ACAMERA_SENSOR_ORIENTATION, &entry) == ACAMERA_OK && entry.count > 0) {
         sensor_orient = entry.data.i32[0];
     }
-    cam.rotation = (sensor_orient % 360 + 360) % 360;
-    if (cam.rotation != 0 && cam.rotation != 90 && cam.rotation != 180 && cam.rotation != 270) {
-        cam.rotation = 90;
+    cam.sensor_orient = (sensor_orient % 360 + 360) % 360;
+    if (!is_valid_rotate(cam.sensor_orient)) {
+        cam.sensor_orient = 90;
     }
 
     cam.jpeg_w = sel_jw;
     cam.jpeg_h = sel_jh;
     cam.yuv_w  = sel_yw;
     cam.yuv_h  = sel_yh;
-    if (cam.rotation == 90 || cam.rotation == 270) {
-        cam.out_w = cam.yuv_h;
-        cam.out_h = cam.yuv_w;
-    } else {
-        cam.out_w = cam.yuv_w;
-        cam.out_h = cam.yuv_h;
-    }
 
     // 3A capabilities
     if (metadata_contains_u8(meta, ACAMERA_CONTROL_AF_AVAILABLE_MODES, ACAMERA_CONTROL_AF_MODE_CONTINUOUS_PICTURE)) {
@@ -700,18 +799,33 @@ int util_camera_open(int *w_optional, int *h_optional,
 
     ACameraMetadata_free(meta);
 
-    // Allocate RGBA double buffers
-    size_t buf_bytes = (size_t)cam.out_w * (size_t)cam.out_h * sizeof(unsigned int);
-    cam.latest_rgba  = (unsigned int *)calloc(1, buf_bytes);
-    cam.staging_rgba = (unsigned int *)calloc(1, buf_bytes);
-    if (cam.latest_rgba == NULL || cam.staging_rgba == NULL) {
-        ERROR("failed to allocate RGBA preview buffers (%zu bytes)\n", buf_bytes);
+    // Allocate triple-buffered planar YUV420 buffers and caller-facing RGBA output buffer
+    size_t num_pixels = (size_t)cam.yuv_w * (size_t)cam.yuv_h;
+    size_t uv_w       = (size_t)((cam.yuv_w + 1) / 2);
+    size_t uv_h       = (size_t)((cam.yuv_h + 1) / 2);
+    size_t yuv_bytes  = num_pixels + 2 * uv_w * uv_h;
+    size_t rgba_bytes = num_pixels * sizeof(unsigned int);
+
+    cam.staging_yuv = (uint8_t *)calloc(1, yuv_bytes);
+    cam.latest_yuv  = (uint8_t *)calloc(1, yuv_bytes);
+    cam.convert_yuv = (uint8_t *)calloc(1, yuv_bytes);
+    cam.out_rgba    = (unsigned int *)malloc(rgba_bytes);
+    if (cam.staging_yuv == NULL || cam.latest_yuv == NULL ||
+        cam.convert_yuv == NULL || cam.out_rgba == NULL)
+    {
+        ERROR("failed to allocate preview buffers (yuv=%zu rgba=%zu)\n", yuv_bytes, rgba_bytes);
         camera_close_locked();
         pthread_mutex_unlock(&cam_mutex);
         return -1;
     }
-    cam.frame_seq = 0;
-    cam.delivered_seq = 0;
+
+    // Initialize out_rgba to opaque black (0xFF000000) for calls before first frame arrives
+    for (size_t i = 0; i < num_pixels; i++) {
+        cam.out_rgba[i] = 0xFF000000u;
+    }
+    cam.frame_seq     = 0;
+    cam.out_seq       = 0;
+    cam.out_total_rot = -1;
 
     // Create preview (YUV_420_888) and still (JPEG) AImageReaders
     if (AImageReader_new(cam.yuv_w, cam.yuv_h, AIMAGE_FORMAT_YUV_420_888, 4, &cam.preview_reader) != AMEDIA_OK ||
@@ -803,13 +917,11 @@ int util_camera_open(int *w_optional, int *h_optional,
 
     cam.is_open = true;
 
-    INFO("camera %s opened: preview=%dx%d (rgba=%dx%d rot=%d) jpeg=%dx%d zoom=[%.2f..%.2f] (%s)\n",
-         selected_id, cam.yuv_w, cam.yuv_h, cam.out_w, cam.out_h, cam.rotation,
+    INFO("camera %s opened: preview=%dx%d sensor_orient=%d jpeg=%dx%d zoom=[%.2f..%.2f] (%s)\n",
+         selected_id, cam.yuv_w, cam.yuv_h, cam.sensor_orient,
          cam.jpeg_w, cam.jpeg_h, cam.min_zoom, cam.max_zoom,
          cam.use_zoom_ratio ? "zoom_ratio" : "crop_region");
 
-    if (w_optional)        *w_optional        = cam.out_w;
-    if (h_optional)        *h_optional        = cam.out_h;
     if (min_zoom_optional) *min_zoom_optional = (double)cam.min_zoom;
     if (max_zoom_optional) *max_zoom_optional = (double)cam.max_zoom;
 
@@ -817,34 +929,13 @@ int util_camera_open(int *w_optional, int *h_optional,
     return 0;
 }
 
-int util_camera_get_frame(unsigned int *rgba_pixels)
-{
-    if (rgba_pixels == NULL) {
-        return -1;
-    }
-
-    pthread_mutex_lock(&cam.frame_mutex);
-    if (!cam.is_open || cam.latest_rgba == NULL) {
-        pthread_mutex_unlock(&cam.frame_mutex);
-        return -1;
-    }
-    if (cam.frame_seq == cam.delivered_seq) {
-        pthread_mutex_unlock(&cam.frame_mutex);
-        return 0;
-    }
-    memcpy(rgba_pixels, cam.latest_rgba, (size_t)cam.out_w * (size_t)cam.out_h * sizeof(unsigned int));
-    cam.delivered_seq = cam.frame_seq;
-    pthread_mutex_unlock(&cam.frame_mutex);
-    return 1;
-}
-
-int util_camera_set_zoom(double zoom)
+void util_camera_set_zoom(double zoom)
 {
     pthread_mutex_lock(&cam_mutex);
     if (!cam.is_open || cam.session == NULL || cam.preview_request == NULL) {
         ERROR("camera not open\n");
         pthread_mutex_unlock(&cam_mutex);
-        return -1;
+        return;
     }
 
     float z = (float)zoom;
@@ -860,13 +951,67 @@ int util_camera_set_zoom(double zoom)
 
     if (st != ACAMERA_OK) {
         ERROR("ACameraCaptureSession_setRepeatingRequest (zoom=%.2f) failed: %d\n", z, st);
-        return -1;
     }
-    return 0;
 }
 
-int util_camera_take_photo(void)
+unsigned int *util_camera_get_preview_frame(int rotate, int *w_optional, int *h_optional)
 {
+    if (!is_valid_rotate(rotate)) {
+        ERROR("invalid rotate %d (allowed: 0, 90, 180, 270)\n", rotate);
+        return NULL;
+    }
+
+    pthread_mutex_lock(&cam.frame_mutex);
+    if (!cam.is_open || cam.out_rgba == NULL || cam.convert_yuv == NULL || cam.latest_yuv == NULL) {
+        pthread_mutex_unlock(&cam.frame_mutex);
+        ERROR("camera not open\n");
+        return NULL;
+    }
+
+    int total_rot = (cam.sensor_orient + rotate) % 360;
+    int out_w = (total_rot == 90 || total_rot == 270) ? cam.yuv_h : cam.yuv_w;
+    int out_h = (total_rot == 90 || total_rot == 270) ? cam.yuv_w : cam.yuv_h;
+
+    bool need_convert = false;
+    if (cam.frame_seq > 0) {
+        if (cam.frame_seq != cam.out_seq) {
+            uint8_t *tmp = cam.convert_yuv;
+            cam.convert_yuv = cam.latest_yuv;
+            cam.latest_yuv = tmp;
+            cam.out_seq = cam.frame_seq;
+            need_convert = true;
+        } else if (total_rot != cam.out_total_rot) {
+            need_convert = true;
+        }
+    }
+
+    int           yuv_w       = cam.yuv_w;
+    int           yuv_h       = cam.yuv_h;
+    uint8_t      *convert_yuv = cam.convert_yuv;
+    unsigned int *out_rgba    = cam.out_rgba;
+    pthread_mutex_unlock(&cam.frame_mutex);
+
+    if (need_convert) {
+        yuv420_to_rgba_rotated(convert_yuv, yuv_w, yuv_h, total_rot, out_rgba);
+        cam.out_total_rot = total_rot;
+    }
+
+    if (w_optional) *w_optional = out_w;
+    if (h_optional) *h_optional = out_h;
+    return out_rgba;
+}
+
+int util_camera_take_photo(int rotate, char *dir, char *file)
+{
+    if (!is_valid_rotate(rotate)) {
+        ERROR("invalid rotate %d (allowed: 0, 90, 180, 270)\n", rotate);
+        return -1;
+    }
+    if ((dir == NULL || dir[0] == '\0') && (file == NULL || file[0] == '\0')) {
+        ERROR("both dir and file are NULL or empty\n");
+        return -1;
+    }
+
     pthread_mutex_lock(&cam_mutex);
     if (!cam.is_open || cam.device == NULL || cam.session == NULL || cam.jpeg_target == NULL) {
         ERROR("camera not open\n");
@@ -890,20 +1035,39 @@ int util_camera_take_photo(void)
     }
 
     apply_3a_and_zoom(still_req);
-    int32_t jpeg_orient  = cam.rotation;
+    int32_t jpeg_orient  = (cam.sensor_orient + rotate) % 360;
     uint8_t jpeg_quality = 90;
     ACaptureRequest_setEntry_i32(still_req, ACAMERA_JPEG_ORIENTATION, 1, &jpeg_orient);
     ACaptureRequest_setEntry_u8(still_req, ACAMERA_JPEG_QUALITY, 1, &jpeg_quality);
 
-    // Prepare photo completion synchronization
+    // Prepare photo completion synchronization & destination path
     pthread_mutex_lock(&cam.photo_mutex);
+    if (cam.photo_in_progress) {
+        pthread_mutex_unlock(&cam.photo_mutex);
+        ERROR("photo capture already in progress\n");
+        ACaptureRequest_free(still_req);
+        pthread_mutex_unlock(&cam_mutex);
+        return -1;
+    }
+    cam.photo_has_dir  = (dir != NULL);
+    cam.photo_has_file = (file != NULL);
+    if (dir != NULL) {
+        snprintf(cam.photo_dir, sizeof(cam.photo_dir), "%s", dir);
+    } else {
+        cam.photo_dir[0] = '\0';
+    }
+    if (file != NULL) {
+        snprintf(cam.photo_file, sizeof(cam.photo_file), "%s", file);
+    } else {
+        cam.photo_file[0] = '\0';
+    }
     cam.photo_in_progress = true;
     cam.photo_done        = false;
     cam.photo_status      = -1;
     pthread_mutex_unlock(&cam.photo_mutex);
 
-    // Delete any stale tmp/photo.jpg before triggering capture
-    util_delete_file("tmp", "photo.jpg");
+    // Delete any stale destination file before triggering capture
+    util_delete_file(dir, file);
 
     static ACameraCaptureSession_captureCallbacks still_cb = {
         .onCaptureFailed = on_still_capture_failed,
@@ -958,23 +1122,39 @@ void util_camera_close(void)
 #define TEST_MIN_ZOOM     1.0
 #define TEST_MAX_ZOOM     10.0
 
-static bool   test_cam_open = false;
-static double test_cam_zoom = 1.0;
-static long   test_last_frame_us = 0;
-static int    test_frame_cnt = 0;
+static bool          test_cam_open      = false;
+static double        test_cam_zoom      = 1.0;
+static long          test_last_frame_us = 0;
+static int           test_last_rotate   = -1;
+static int           test_frame_cnt     = 0;
+static unsigned int *test_rgba_buf      = NULL;
 
 static void remove_trailing_newline(char *s);
 
-int util_camera_open(int *w_optional, int *h_optional,
-                     double *min_zoom_optional, double *max_zoom_optional)
+int util_camera_open(double *min_zoom_optional, double *max_zoom_optional)
 {
-    test_cam_open = true;
-    test_cam_zoom = 1.0;
-    test_last_frame_us = 0;
-    test_frame_cnt = 0;
+    if (test_rgba_buf != NULL) {
+        free(test_rgba_buf);
+        test_rgba_buf = NULL;
+    }
 
-    if (w_optional)        *w_optional        = TEST_CAM_W;
-    if (h_optional)        *h_optional        = TEST_CAM_H;
+    size_t num_pixels = (size_t)TEST_CAM_W * (size_t)TEST_CAM_H;
+    test_rgba_buf = (unsigned int *)malloc(num_pixels * sizeof(unsigned int));
+    if (test_rgba_buf == NULL) {
+        ERROR("failed to allocate test camera buffer\n");
+        test_cam_open = false;
+        return -1;
+    }
+    for (size_t i = 0; i < num_pixels; i++) {
+        test_rgba_buf[i] = 0xFF000000u;
+    }
+
+    test_cam_open      = true;
+    test_cam_zoom      = 1.0;
+    test_last_frame_us = 0;
+    test_last_rotate   = -1;
+    test_frame_cnt     = 0;
+
     if (min_zoom_optional) *min_zoom_optional = TEST_MIN_ZOOM;
     if (max_zoom_optional) *max_zoom_optional = TEST_MAX_ZOOM;
 
@@ -983,83 +1163,116 @@ int util_camera_open(int *w_optional, int *h_optional,
     return 0;
 }
 
-int util_camera_get_frame(unsigned int *rgba_pixels)
-{
-    if (!test_cam_open || rgba_pixels == NULL) {
-        return -1;
-    }
-
-    // Throttle synthetic preview frames to ~30 fps
-    long now = util_microsec_timer();
-    if (test_last_frame_us != 0 && (now - test_last_frame_us) < 33000) {
-        return 0;
-    }
-    test_last_frame_us = now;
-    test_frame_cnt++;
-
-    // Render a simple zoomed checkerboard + crosshair test pattern
-    double cx = TEST_CAM_W * 0.5;
-    double cy = TEST_CAM_H * 0.5;
-    int cell = (int)(40.0 * test_cam_zoom);
-    if (cell < 8) cell = 8;
-
-    for (int y = 0; y < TEST_CAM_H; y++) {
-        for (int x = 0; x < TEST_CAM_W; x++) {
-            double sx = (x - cx) / test_cam_zoom + cx;
-            double sy = (y - cy) / test_cam_zoom + cy;
-            int gx = ((int)floor(sx / 40.0) + (int)floor(sy / 40.0)) & 1;
-            int r = (int)(255.0 * x / TEST_CAM_W);
-            int g = (int)(255.0 * y / TEST_CAM_H);
-            int b = gx ? 180 : 60;
-
-            // Subtle moving indicator bar near top
-            if (y >= 10 && y < 20 && ((x + test_frame_cnt * 4) % TEST_CAM_W) < 60) {
-                r = 255; g = 255; b = 255;
-            }
-            // Center crosshair
-            if ((abs(x - TEST_CAM_W / 2) <= 1 && abs(y - TEST_CAM_H / 2) < 25) ||
-                (abs(y - TEST_CAM_H / 2) <= 1 && abs(x - TEST_CAM_W / 2) < 25))
-            {
-                r = 255; g = 255; b = 0;
-            }
-
-            rgba_pixels[y * TEST_CAM_W + x] =
-                (unsigned int)r | ((unsigned int)g << 8) | ((unsigned int)b << 16) | 0xFF000000u;
-        }
-    }
-    (void)cell;
-    return 1;
-}
-
-int util_camera_set_zoom(double zoom)
+void util_camera_set_zoom(double zoom)
 {
     if (!test_cam_open) {
-        return -1;
+        ERROR("camera not open\n");
+        return;
     }
     if (zoom < TEST_MIN_ZOOM) zoom = TEST_MIN_ZOOM;
     if (zoom > TEST_MAX_ZOOM) zoom = TEST_MAX_ZOOM;
     test_cam_zoom = zoom;
     test_last_frame_us = 0; // force immediate frame refresh
-    return 0;
 }
 
-// This rouitne simulates taking a photo by creating a copy of 
-// a test photo that is found in the $HOME/ezApp_test_photos/ directory.
-int util_camera_take_photo(void)
+unsigned int *util_camera_get_preview_frame(int rotate, int *w_optional, int *h_optional)
 {
+    if (!is_valid_rotate(rotate)) {
+        ERROR("invalid rotate %d (allowed: 0, 90, 180, 270)\n", rotate);
+        return NULL;
+    }
+    if (!test_cam_open || test_rgba_buf == NULL) {
+        ERROR("camera not open\n");
+        return NULL;
+    }
+
+    int out_w = (rotate == 90 || rotate == 270) ? TEST_CAM_H : TEST_CAM_W;
+    int out_h = (rotate == 90 || rotate == 270) ? TEST_CAM_W : TEST_CAM_H;
+    if (w_optional) *w_optional = out_w;
+    if (h_optional) *h_optional = out_h;
+
+    // Throttle synthetic preview updates to ~30 fps, unless rotation changed
+    long now = util_microsec_timer();
+    if (test_last_frame_us != 0 && rotate == test_last_rotate && (now - test_last_frame_us) < 33000) {
+        return test_rgba_buf;
+    }
+    if (test_last_frame_us == 0 || (now - test_last_frame_us) >= 33000) {
+        test_last_frame_us = now;
+        test_frame_cnt++;
+    }
+    test_last_rotate = rotate;
+
+    // Render zoomed checkerboard + crosshair test pattern rotated clockwise by rotate
+    double cx = TEST_CAM_W * 0.5;
+    double cy = TEST_CAM_H * 0.5;
+
+    for (int sy = 0; sy < TEST_CAM_H; sy++) {
+        for (int sx = 0; sx < TEST_CAM_W; sx++) {
+            double zx = (sx - cx) / test_cam_zoom + cx;
+            double zy = (sy - cy) / test_cam_zoom + cy;
+            int gx = ((int)floor(zx / 40.0) + (int)floor(zy / 40.0)) & 1;
+            int r = (int)(255.0 * sx / TEST_CAM_W);
+            int g = (int)(255.0 * sy / TEST_CAM_H);
+            int b = gx ? 180 : 60;
+
+            // Moving indicator bar near portrait top
+            if (sy >= 10 && sy < 20 && ((sx + test_frame_cnt * 4) % TEST_CAM_W) < 60) {
+                r = 255; g = 255; b = 255;
+            }
+            // Center crosshair
+            if ((abs(sx - TEST_CAM_W / 2) <= 1 && abs(sy - TEST_CAM_H / 2) < 25) ||
+                (abs(sy - TEST_CAM_H / 2) <= 1 && abs(sx - TEST_CAM_W / 2) < 25))
+            {
+                r = 255; g = 255; b = 0;
+            }
+
+            unsigned int pixel =
+                (unsigned int)r | ((unsigned int)g << 8) | ((unsigned int)b << 16) | 0xFF000000u;
+
+            int dx, dy;
+            if (rotate == 90) {
+                dx = (TEST_CAM_H - 1) - sy;
+                dy = sx;
+            } else if (rotate == 180) {
+                dx = (TEST_CAM_W - 1) - sx;
+                dy = (TEST_CAM_H - 1) - sy;
+            } else if (rotate == 270) {
+                dx = sy;
+                dy = (TEST_CAM_W - 1) - sx;
+            } else {
+                dx = sx;
+                dy = sy;
+            }
+
+            test_rgba_buf[dy * out_w + dx] = pixel;
+        }
+    }
+
+    return test_rgba_buf;
+}
+
+// This routine simulates taking a photo by creating a copy of
+// a test photo that is found in the $HOME/ezApp_test_photos/ directory.
+int util_camera_take_photo(int rotate, char *dir, char *file)
+{
+    if (!is_valid_rotate(rotate)) {
+        ERROR("invalid rotate %d (allowed: 0, 90, 180, 270)\n", rotate);
+        return -1;
+    }
     if (!test_cam_open) {
+        ERROR("camera not open\n");
+        return -1;
+    }
+    if ((dir == NULL || dir[0] == '\0') && (file == NULL || file[0] == '\0')) {
+        ERROR("both dir and file are NULL or empty\n");
         return -1;
     }
 
     #define MAX_JPG_FILES 10
-    static bool first_call = true;
+    static bool  first_call = true;
     static char *jpg_files[MAX_JPG_FILES];
-    static int max_jpg_files;
-    static int idx;
-
-    char *file;
-    char  cmd[200];
-    int   rc;
+    static int   max_jpg_files;
+    static int   idx;
 
     // on first call make list of test jpg files that are in dir $HOME/ezApp_test_photos
     if (first_call) {
@@ -1068,19 +1281,17 @@ int util_camera_take_photo(void)
 
         first_call = false;
 
-        fp = popen(" find $HOME/ezApp_test_photos/ -type f -name \"*.jpg\"", "r");
-        while (fgets(s, sizeof(s), fp) != NULL) {
-            remove_trailing_newline(s);
-            jpg_files[max_jpg_files++] = strdup(s);
-            if (max_jpg_files == MAX_JPG_FILES) {
-                break;
+        fp = popen("find $HOME/ezApp_test_photos/ -type f -name \"*.jpg\"", "r");
+        if (fp != NULL) {
+            while (fgets(s, sizeof(s), fp) != NULL) {
+                remove_trailing_newline(s);
+                jpg_files[max_jpg_files++] = strdup(s);
+                if (max_jpg_files == MAX_JPG_FILES) {
+                    break;
+                }
             }
+            pclose(fp);
         }
-        pclose(fp);
-
-        //for (int i = 0; i < max_jpg_files; i++) {
-        //    INFO("jpg test file: %s\n", jpg_files[i]);
-        //}
     }
 
     // return error if there are no jpg test files found
@@ -1089,24 +1300,41 @@ int util_camera_take_photo(void)
         return -1;
     }
 
-    // copy one of the jpg test files to tmp/photos.jpg;
+    // copy one of the jpg test files to <dir>/<file>;
     // advance idx so that the next call will copy a different jpg test file
-    file = jpg_files[idx++ % max_jpg_files];
-    INFO("file %s\n", file);
-    sprintf(cmd, "cp %s tmp/photo.jpg", file);
-    rc = system(cmd);
-    rc = WEXITSTATUS(rc);
-    if (rc != 0) {
+    char *src_file = jpg_files[idx++ % max_jpg_files];
+    int data_len = 0;
+    void *data = util_read_file(NULL, src_file, &data_len);
+    if (data == NULL || data_len <= 0) {
+        ERROR("failed to read test jpg %s\n", src_file);
+        free(data);
         return -1;
     }
 
-    // success
+    if (dir != NULL && dir[0] != '\0' && file != NULL && file[0] != '\0') {
+        mkdir(dir, 0755);
+    }
+    int rc = util_write_file(dir, file, data, data_len);
+    free(data);
+    if (rc != 0) {
+        ERROR("failed to write test photo to %s%s%s\n",
+              dir ? dir : "", (dir && file) ? "/" : "", file ? file : "");
+        return -1;
+    }
+
+    INFO("test camera photo (rotate=%d) copied %s -> %s%s%s (%d bytes)\n",
+         rotate, src_file,
+         dir ? dir : "", (dir && file) ? "/" : "", file ? file : "", data_len);
     return 0;
 }
 
 void util_camera_close(void)
 {
     test_cam_open = false;
+    free(test_rgba_buf);
+    test_rgba_buf = NULL;
+    test_last_frame_us = 0;
+    test_last_rotate = -1;
 }
 
 static void remove_trailing_newline(char *s)
