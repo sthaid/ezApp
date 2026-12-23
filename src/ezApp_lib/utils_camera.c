@@ -1108,6 +1108,10 @@ int util_camera_take_photo(int rotate, char *dir, char *file)
 
 void util_camera_close(void)
 {
+    if (!cam.is_open) {
+        return;
+    }
+
     pthread_mutex_lock(&cam_mutex);
     camera_close_locked();
     pthread_mutex_unlock(&cam_mutex);
@@ -1330,6 +1334,11 @@ int util_camera_take_photo(int rotate, char *dir, char *file)
 
 void util_camera_close(void)
 {
+    if (!test_cam_open) {
+        ERROR("camera not open\n");
+        return;
+    }
+
     test_cam_open = false;
     free(test_rgba_buf);
     test_rgba_buf = NULL;

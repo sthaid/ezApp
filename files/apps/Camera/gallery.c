@@ -103,11 +103,6 @@ void gallery(void)
             case EVID_SHOW_README_FILE:
                 show_file(data_dir, "README");
                 break;
-            case EVID_TAKE:
-                take_photo();
-                y_last = (max_photos == 0 ? 0 : ((max_photos + 1) / 2 - 1) * SPACING);
-                y_top = y_last - 2 * SPACING;
-                break;
             case EVID_DEL:
                 del_mode = !del_mode;
                 break;

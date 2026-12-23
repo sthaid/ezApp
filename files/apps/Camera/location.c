@@ -180,10 +180,6 @@ void location(void)
             case EVID_SHOW_README_FILE:
                 show_file(data_dir, "README");
                 break;
-            case EVID_TAKE:
-                take_photo();
-                display_init_needed = true;
-                break;
             case EVID_DEL:
                 del_mode = !del_mode;
                 display_init_needed = true;

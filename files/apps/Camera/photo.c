@@ -6,29 +6,18 @@ metadata_t *create_and_map_metadata_file(int num);
 
 // ------------------ TAKE PHOTO -----------------------
 
-// xxx name
-int take_photo(void)
+void move_photo_to_gallery(char *dir, char *file)
 {
     int num;
     char photo_filename[100];
     metadata_t *md;
 
-// xxx del tmp/photo.jpg on error path
+    // xxx del tmp/photo.jpg on error path
     // if photos array is full then break
     if (max_photos == MAX_PHOTOS) {
         printf("E %s: photos array is full\n", progname);
-        return -1;
+        return;
     }
-
-#if 0
-    // take photo; this will create file tmp/photo.jpg
-    rc = util_camera_take_photo();  
-    if (rc != 0) {
-        printf("E %s: util_take_photo failed\n", progname);
-        sdlx_show_toast("take picture failed");
-        return -1;
-    }
-#endif
 
     // determine the photo number
     if (max_photos == 0) {
@@ -37,26 +26,23 @@ int take_photo(void)
         num = photos[max_photos-1].num + 1;
     }
 
-    // move photo from tmp/photo.jpg to photos subdir
+    // move photo to photos subdir
     sprintf(photo_filename, "%06d.jpg", num);
     printf("I %s: creating %s\n", progname, photo_filename);
-    util_rename_file("tmp", "photo.jpg", photos_dir, photo_filename);
+    util_rename_file(dir, file, photos_dir, photo_filename);
 
     // create and map metadata file
     md = create_and_map_metadata_file(num);
     if (md == NULL) {
         printf("E %s: create_and_map_metadata_file(%d) failed\n", progname, num);
         util_delete_file(photos_dir, photo_filename);
-        return -1;
+        return;
     }
     
     // add photo to list
     photos[max_photos].num = num;
     photos[max_photos].md = md;
     max_photos++;
-
-    // success
-    return 0;
 }
 
 // ------------------ DELETE PHOTO ---------------------
@@ -112,7 +98,7 @@ double xc, yc, scale;
 
 void show_photo(int idx)
 {
-    int             num, rc, texture_w=0, texture_h=0, y, i;
+    int             num, texture_w=0, texture_h=0, y, i;
     char            file[50], str[50];
     metadata_t     *md;
     sdlx_texture_t *t = NULL;
@@ -282,6 +268,7 @@ void show_photo(int idx)
                     scale = 1;
                 }
                 break;
+#if 0
             case EVID_TAKE: { //xxx del
                 rc = take_photo();
                 if (rc != 0) {
@@ -290,6 +277,7 @@ void show_photo(int idx)
                 restart = true;
                 idx = max_photos-1;
                 break; }
+#endif
             case EVID_NEXT:
                 for (i = 0; i < max_photos; i++) {
                     idx = (idx < max_photos-1 ? idx+1 : 0);

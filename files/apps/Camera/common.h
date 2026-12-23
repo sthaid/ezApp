@@ -103,11 +103,6 @@ char    photos_dir[100];
 photo_t photos[MAX_PHOTOS];
 int     max_photos;
 
-int     cam_w;  //xxx needed here?
-int     cam_h;
-double  cam_min_zoom;
-double  cam_max_zoom;
-
 //
 // prototypes
 //
@@ -116,7 +111,7 @@ void camera(void);
 void gallery(void);
 void location(void);
 
-int take_photo(void);
+void move_photo_to_gallery(char *dir, char *file);
 void delete_photo(int idx);
 void show_photo(int idx);
 void find_nearest_city(double req_latitude, double req_longitude,
