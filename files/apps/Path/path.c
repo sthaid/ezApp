@@ -53,11 +53,9 @@
 #define EVID_PLAYBACK_CONTINUE      9
 #define EVID_PLAYBACK_MINUTE_PLUS   10
 #define EVID_PLAYBACK_MINUTE_MINUS  11
-#define EVID_SAVE_PHOTO_AT_MY_LOC   12
 #define EVID_SET_TARGET_ENABLE      13
 #define EVID_SET_TARGET_SELECTED    14
 #define EVID_CLR_TARGET             15
-#define EVID_PHOTO_SLCT             100   // EVID_PHOTO_SLCT ... EVID_PHOTO_SLCT+MAX_PHOTOS-1
 
 // the map width and height must be the same to support map rotation
 #define MAP_WH     1500            // map width and height
@@ -89,8 +87,6 @@
 #define BOSTON_MASS_LATITUDE  42.3601
 #define BOSTON_MASS_LONGITUDE -71.0589
 
-#define PHOTO_MARK_RADIUS 20
-    
 //
 // typedefs
 //
@@ -119,8 +115,6 @@ double          mag_decl;
 bool            mag_decl_valid;
 
 params_t       *params;
-
-sdlx_texture_t *photo_mark_texture;
 
 bool            tgt_set_enabled;
 
@@ -181,13 +175,6 @@ int main(int argc, char **argv)
     // call init routines
     display_compass_init();
     display_bearing_init();
-    photos_init();
-
-    // xxx comment
-    photo_mark_texture = sdlx_create_texture(2*PHOTO_MARK_RADIUS, 2*PHOTO_MARK_RADIUS);
-    sdlx_set_render_target(photo_mark_texture);
-    sdlx_render_fill_circle(PHOTO_MARK_RADIUS, PHOTO_MARK_RADIUS, PHOTO_MARK_RADIUS, COLOR_WHITE);
-    sdlx_set_render_target(NULL);
 
     // --------
     // RUNTIME
@@ -211,8 +198,6 @@ int main(int argc, char **argv)
     util_unmap_file(lh2, sizeof(loc_hist2_t));
     display_compass_cleanup();
     display_bearing_cleanup();
-    photos_cleanup();
-    sdlx_destroy_texture(photo_mark_texture);
     printf("I %s: terminating\n", progname);
     return 0;
 }
@@ -389,35 +374,6 @@ void display(void)
             display_map_mark(params->tgt_lat, params->tgt_lon, map_rotate_angle, COLOR_BLUE);
         }
 
-        // display white circle at the photo locations on the map,
-        // and register events
-        // xxxxxx  make routine for this
-        // xxxxx perhaps cache the result
-        for (int i = 0; i < max_photos; i++) {
-            int x, y;
-            bool xy_on_map_display;
-
-            if (photos[i].lon == 0) {
-                continue;
-            }
-
-            cvt_lat_lon_angle_to_xy(photos[i].lat, photos[i].lon, map_rotate_angle, &x, &y, &xy_on_map_display);
-
-            if (xy_on_map_display) {
-                dest.x = x - PHOTO_MARK_RADIUS;
-                dest.y = y - PHOTO_MARK_RADIUS;
-                dest.w = 2 * PHOTO_MARK_RADIUS;
-                dest.h = 2 * PHOTO_MARK_RADIUS;
-                sdlx_render_texture(photo_mark_texture, NULL, &dest);
-
-                dest.x = x - 75;
-                dest.y = y - 75;
-                dest.w = 2 * 75;
-                dest.h = 2 * 75;
-                sdlx_register_event(&dest, EVID_PHOTO_SLCT+i);
-            }
-        }
-
         // xxxxxxxxxxxxxxxxxxxxxx
         if (tgt_set_enabled) {
 // xxxxxxxxxxxxxx
@@ -528,11 +484,6 @@ void display(void)
 
         // 4.70: xxxxxxxxxxxxxx
         yloc = MAP_YB+ROW2Y(4.70);
-        loc = sdlx_render_printf_ex(COL2X(0), yloc,
-                                    FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
-                                    "Save");
-        sdlx_register_event(loc, EVID_SAVE_PHOTO_AT_MY_LOC);
-
         loc = sdlx_render_printf_ex(COL2X(6), yloc,
                                     FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
                                     "SetTgt");
@@ -574,11 +525,6 @@ void display(void)
         // --------------
         // process events
         // --------------
-
-        if (event.event_id >= EVID_PHOTO_SLCT && event.event_id < EVID_PHOTO_SLCT+MAX_PHOTOS) {
-            photos_display(event.event_id - EVID_PHOTO_SLCT);            
-            continue;
-        }
 
         switch (event.event_id) {
         case EVID_SHOW_README_FILE:
@@ -679,9 +625,6 @@ void display(void)
                 params->track_end_secs = hours*3600 + minutes*60;
             } 
             break; }
-        case EVID_SAVE_PHOTO_AT_MY_LOC:
-            photos_take();
-            break;
         case EVID_SET_TARGET_ENABLE:
             // xxxxxxxxxxxxxxx
             printf("XXX setting tgt_set_enabled\n");
