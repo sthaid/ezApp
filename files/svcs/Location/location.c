@@ -115,7 +115,7 @@ void periodic_processing(void)
     double latitude, longitude, timestamp_sec, distance_meters;
     bool   is_outlier;
 
-#if 1  //xxx temp
+#if 0
     // print interval since last call
     static time_t t_last_call;
     time_t t_now = time(NULL);
@@ -373,7 +373,7 @@ void add_entry_to_loc_hist2(double latitude, double longitude, double distance_m
 
         lh2d->loc[lh2d->max_loc].distance = distance_meters;
 
-        printf("I %s: distance_meters=%0.3f\n", progname, distance_meters);
+        //printf("I %s: distance_meters=%0.3f\n", progname, distance_meters);
 
         lh2d->max_loc++;
     }
