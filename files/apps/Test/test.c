@@ -1599,17 +1599,15 @@ static void page_13_draw(void)
 
 // -----------------  PAGE 14: CAMERA  ------------------------
 
-// xxx make this work in landscape
-
 #define EVID_TAKE_PHOTO        10
 #define EVID_RESET_ZOOM        11
 #define EVID_TOGGLE_TEST_MODE  12
 
-int             w, h;
-double          min_zoom, max_zoom, zoom;
-unsigned int   *pixels;
-sdlx_texture_t *t;
+double          min_zoom, max_zoom, curr_zoom;
+sdlx_texture_t *t_preview;
+int             t_preview_w, t_preview_h;
 sdlx_texture_t *t_photo;
+int             rotate;
 long            test_time_of_last_test_photo;
 int             test_photo_cnt;
 bool            test_mode;
@@ -1620,18 +1618,15 @@ static void page_14_init(void)
 {
     int rc;
 
-    rc = util_camera_open(&w, &h, &min_zoom, &max_zoom);
-    printf("I %s: page_14_init w=%d h=%d min_zoom=%f max_zoom=%f\n",
-        progname, w, h, min_zoom, max_zoom);
-
+    rc = util_camera_open(&min_zoom, &max_zoom);
     if (rc != 0) {
         printf("E %s: page_14_init failed to open camera\n", progname);
         return;
     }
+    printf("I %s: page_14_init min_zoom=%f max_zoom=%f\n",
+           progname, min_zoom, max_zoom);
 
-    pixels = calloc(w*h, 4);
-    t = sdlx_create_texture(w, h);
-    zoom = 1;
+    curr_zoom = 1;
     test_time_of_last_test_photo = util_microsec_timer();
     test_photo_cnt = 0;
     test_mode = false;
@@ -1643,91 +1638,119 @@ static void page_14_exit(void)
 
     util_camera_close();
 
-    free(pixels);
-    pixels = NULL;
-
-    sdlx_destroy_texture(t);
-    t = NULL;
+    sdlx_destroy_texture(t_preview);
+    t_preview = NULL;
+    t_preview_w = 0;
+    t_preview_h = 0;
 
     sdlx_destroy_texture(t_photo);
     t_photo = NULL;
 }
 
-// xxx names, such as preview
 static void page_14_draw(void)
 {
-    int rc;
-    sdlx_loc_t dest, *loc;
+    int w, h, orient, x, y;
+    sdlx_loc_t dest;
+    unsigned int *pixels;
 
-    rc = util_camera_get_frame(pixels);
-    if (rc == 1) {
-        sdlx_set_texture_pixels(t, pixels);
-    } else {
-        printf("E %s: page_14_draw get frame rc=%d\n", progname, rc);
+    // get device orientation and set the roation value that
+    // will be passed to the util_camera routines
+    orient = get_device_orientation();
+    rotate = (orient == PORTRAIT ? 0 : 270);
+
+    // get preview pixels
+    pixels = util_camera_get_preview_frame(rotate, &w, &h);
+    if (pixels == NULL) {
+        printf("E %s: pixels is NULL\n", progname);
+        return;
     }
 
-    dest.x = 0;
-    dest.y = 0;
-    dest.w = 1000;
-    dest.h = 1333;
-    sdlx_render_texture(t, NULL, &dest);
+    // copy preview pixels to preview texture
+    if (t_preview_w != w || t_preview_h != h) {
+        sdlx_destroy_texture(t_preview);
+        t_preview = NULL;
+    }
+    if (t_preview == NULL) {
+        t_preview = sdlx_create_texture(w, h);
+        t_preview_w = w;
+        t_preview_h = h;
+    }
+    sdlx_set_texture_pixels(t_preview, pixels);
 
-    if (t_photo) {
+    // reder the preview texture
+    if (orient == PORTRAIT) {
         dest.x = 0;
-        dest.y = 1400;
-        dest.w = 400;
-        dest.h = 600;  
+        dest.y = 0;
+        dest.w = 1000;
+        dest.h = 1333;
+    } else {
+        dest.x = 0;
+        dest.y = 0;
+        dest.w = 1333;
+        dest.h = 1000;
+    }
+    sdlx_render_texture(t_preview, NULL, &dest);
+
+    // if the photo texture exists then render it
+    if (t_photo) {
+        if (orient == PORTRAIT) {
+            dest.x = 0;
+            dest.y = 1375;
+            dest.w = 400;
+            dest.h = 600;  
+        } else {
+            dest.x = 1375;
+            dest.y = 600;
+            dest.w = 600;
+            dest.h = 400;  
+        }
         sdlx_render_texture(t_photo, NULL, &dest);
     }
 
+    // register for events
     sdlx_register_event(NULL, EVID_PINCH);
+    if (orient == PORTRAIT) {
+        x = 500;
+        y = 1375;
+    } else {
+        x = 1375;
+        y = 0;
+    }
+    reg_event_str(x, y, COLOR_LIGHT_BLUE, "RESET", EVID_RESET_ZOOM);
+    y += sdlx_char_height_dflt * 1.5;
+    reg_event_str(x, y, COLOR_LIGHT_BLUE, "TAKE", EVID_TAKE_PHOTO);
+    y += sdlx_char_height_dflt * 1.5;
+    reg_event_str(x, y, COLOR_LIGHT_BLUE, "TEST", EVID_TOGGLE_TEST_MODE);
+    y += sdlx_char_height_dflt * 1.5;
 
-    loc = sdlx_render_printf_ex(sdlx_win_width-5*sdlx_char_width_dflt, 1400,
-                                 FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE, "RESET");
-    sdlx_register_event(loc, EVID_RESET_ZOOM);
-
-    loc = sdlx_render_printf_ex(sdlx_win_width-5*sdlx_char_width_dflt, 1600,
-                                 FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE, "TAKE");
-    sdlx_register_event(loc, EVID_TAKE_PHOTO);
-
-    loc = sdlx_render_printf_ex(sdlx_win_width-5*sdlx_char_width_dflt, 1800,
-                                 FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE, "TEST");
-    sdlx_register_event(loc, EVID_TOGGLE_TEST_MODE);
-
+    // if test_mode is enabled then take photo at 2 second intervals
     if (test_mode) {
-        if (util_microsec_timer() - test_time_of_last_test_photo > 3000000) {
+        if (util_microsec_timer() - test_time_of_last_test_photo > 2000000) {
             take_photo();
             test_time_of_last_test_photo = util_microsec_timer();
             test_photo_cnt++;
             printf("I %s: test_photo_cnt %d\n", progname, test_photo_cnt);
         }
-        sdlx_render_printf(sdlx_win_width-5*sdlx_char_width_dflt, 1900, "%d", test_photo_cnt);
+        sdlx_render_printf(x, y, "%d", test_photo_cnt);
     }
 }
 
 static void page_14_process_event(sdlx_event_t *ev)
 {
-    int rc;
-
     switch (ev->event_id) {
     case EVID_TAKE_PHOTO:
         take_photo();
         break;
     case EVID_PINCH:
-        zoom *= ev->u.pinch.scale;
-        if (zoom < min_zoom) zoom = min_zoom;
-        if (zoom > max_zoom) zoom = max_zoom;
-
-        printf("I %s: page_14_process_event setting zoom %0.3f\n", progname, zoom);
-        rc = util_camera_set_zoom(zoom);
-        if (rc != 0) {
-            printf("E %s: page_14_process_event set zoom failed\n", progname);
-            break;
-        }
+        curr_zoom *= ev->u.pinch.scale;
+        if (curr_zoom < min_zoom) curr_zoom = min_zoom;
+        if (curr_zoom > max_zoom) curr_zoom = max_zoom;
+        printf("I %s: page_14_process_event setting zoom %0.3f\n", progname, curr_zoom);
+        util_camera_set_zoom(curr_zoom);
         break;
     case EVID_RESET_ZOOM:
-        zoom = 1;
-        util_camera_set_zoom(zoom);
+        curr_zoom = 1;
+        util_camera_set_zoom(curr_zoom);
         break;
     case EVID_TOGGLE_TEST_MODE:
         test_mode = !test_mode;
@@ -1742,7 +1765,7 @@ static void take_photo(void)
 
     // take the photo, this should create file tmp/photo.hpg
     printf("I %s: page_14_process_event TAKE_PHOTO\n", progname);
-    rc = util_camera_take_photo();
+    rc = util_camera_take_photo(rotate, "tmp", "photo.jpg");
     if (rc != 0) {
         printf("E %s: util_take_photo failed\n", progname);
         return;
@@ -1789,7 +1812,7 @@ static void take_photo(void)
     free(out_pixels);
 
     // reset zoom
-    zoom = 1;
+    curr_zoom = 1;
 }
 
 // -----------------  PAGE 15: PINCH  -------------------------
