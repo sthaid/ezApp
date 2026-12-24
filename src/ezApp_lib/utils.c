@@ -7,7 +7,7 @@
 #include <utils.h>
 #include <private.h>
 
-#define PAGE_SIZE2 (getpagesize())
+#define PAGE_SIZE_16K 0x4000
 
 // ----------------- TIME --------------------
 
@@ -272,7 +272,7 @@ void *util_map_file(char *dir, char *file, int len_arg, bool create_if_needed, i
     // round len up to multiple of pagesize
     // xxx support xfering files to larger pagesize
     // xxx adb shell getconf PAGE_SIZE
-    len = (len_arg + PAGE_SIZE2 - 1) & ~(PAGE_SIZE2-1);
+    len = (len_arg + PAGE_SIZE_16K - 1) & ~(PAGE_SIZE_16K-1);
 
     // preset 'created_flag' return to false
     if (created_flag != NULL) {
@@ -287,6 +287,46 @@ void *util_map_file(char *dir, char *file, int len_arg, bool create_if_needed, i
     file_exists = (rc == 0) && S_ISREG(statbuf.st_mode);
     file_len    = file_exists ? statbuf.st_size : 0;
     //INFO("file exists=%d file_len=0x%x\n", file_exists, file_len);
+
+    // xxx temp section
+    if (file_exists && (file_len & 0x3fff) != 0) {
+        int new_len = (file_len + 0x3fff) & ~0x3fff;
+        int existing_len;
+        char *existing;
+
+        INFO("FIXING %s, len=%x, should be %x\n", path, file_len, new_len);
+
+        // read existing file
+        existing = util_read_file(NULL, path, &existing_len);
+        if (existing_len != file_len) {
+            ERROR("FIXUP: existing_len %d\n", existing_len);
+            exit(1);
+        }
+
+        // create buffer for new file, and write it
+        char *new = calloc(1, new_len);
+        memcpy(new, existing, file_len);
+        rc = util_write_file(NULL, path, new, new_len);
+        if (rc != 0) {
+            ERROR("FIXUP: util_write_file\n");
+            exit(1);
+        }
+
+        // free allocations
+        free(new);
+        free(existing);
+
+        // update file_len
+        rc = stat(path, &statbuf);
+        file_exists = (rc == 0) && S_ISREG(statbuf.st_mode);
+        file_len    = file_exists ? statbuf.st_size : 0;
+
+        // and re-check file_len
+        if (file_len != new_len) {
+            ERROR("FIXUP: file_len %d new_len %d\n", file_len, new_len);
+            exit(1);
+        }
+    }
 
     // if the file doesnt exist, or has the wrong length then
     //   if create flag is set
@@ -351,7 +391,7 @@ void util_unmap_file(void *addr, int len_arg)
     int len, rc;
 
     // round len up to multiple of pagesize
-    len = (len_arg + PAGE_SIZE2 - 1) & ~(PAGE_SIZE2-1);
+    len = (len_arg + PAGE_SIZE_16K - 1) & ~(PAGE_SIZE_16K-1);
 
     // print starting msg
     //INFO("unmapping addr %p, len_arg=0x%x adj_len=0x%x\n", addr, len_arg, len);
@@ -372,10 +412,10 @@ void util_unmap_file(void *addr, int len_arg)
 void util_sync_file(void *addr, int len)
 {
     int           rc;
-    unsigned long first_page    = (unsigned long)addr & ~(PAGE_SIZE2-1);
-    unsigned long last_page     = ((unsigned long)addr + len - 1) & ~(PAGE_SIZE2-1);
+    unsigned long first_page    = (unsigned long)addr & ~(PAGE_SIZE_16K-1);
+    unsigned long last_page     = ((unsigned long)addr + len - 1) & ~(PAGE_SIZE_16K-1);
     void         *adjusted_addr = (void*)first_page;
-    int           adjusted_len  = last_page - first_page + PAGE_SIZE2;
+    int           adjusted_len  = last_page - first_page + PAGE_SIZE_16K;
 
     //INFO("addr=%p len=0x%x - adj_addr=%p adj_len=0x%x\n", addr, len, adjusted_addr, adjusted_len);
 

@@ -33,6 +33,7 @@ void gallery(void)
     // start gallery mode at the end of the photos
     y_last = (max_photos == 0 ? 0 : ((max_photos + 1) / 2 - 1) * SPACING);
     y_top = y_last - 2 * SPACING;
+    if (y_top < 0) y_top = 0;
 
     while (!switch_mode && !end_program) {
         // init the backbuffer to COLOR_BLACK
