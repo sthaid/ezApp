@@ -46,12 +46,15 @@ void settings(void)
         }
 
         // display number of photos
+        // xxx add MAX_PHOTOS
         sdlx_render_printf(0, ROW2Y(9), "NumPhotos = %d", max_photos);
 
         // register control event exit settings
         sdlx_register_control_events(0, NULL,
                                      0, NULL,
                                      EVID_QUIT, "X");
+
+        // xxx add controls to mute shutter and adjust volume of shutter
 
         // present the display
         sdlx_display_present();

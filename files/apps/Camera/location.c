@@ -28,6 +28,23 @@
 #define MIN_MAP_LONGITUDE -180
 #define MAX_MAP_LONGITUDE  180
 
+#define EVID_MODE_CAMERA       1
+#define EVID_MODE_LOCATION     2
+#define EVID_MODE_GALLERY      3
+#define EVID_SETTINGS          4
+#define EVID_NOOP              5
+#define EVID_TOGGLE_DEL_MODE   6
+#define EVID_HOME              7
+#define EVID_END               8
+#define EVID_PGUP              9
+#define EVID_PGDN              10
+#define EVID_MAP_SCALE_PLUS    11
+#define EVID_MAP_SCALE_MINUS   12
+#define EVID_MAP_CENTER        13
+#define EVID_SHOW_PHOTO        100000  // for length MAX_PHOTOS
+#define EVID_DELETE_PHOTO      200000  // for length MAX_PHOTOS
+#define EVID_MAP               300000  // for length MAX_HEAD
+
 //
 // typedefs
 //
@@ -105,7 +122,6 @@ void clear_selected(void);
 void location(void)
 {
     sdlx_event_t event;
-    int          y;
     bool         switch_mode = false;
 
     printf("I %s: location starting\n", progname);
@@ -136,14 +152,14 @@ void location(void)
         //   registered in the controls area
         reg_event_fill_rect(0, CTRLS_Y, CTRLS_W, CTRLS_H, COLOR_BLACK, EVID_NOOP);
         // - HOME, PGUP, PGDN, and END
-        y = CTRLS_Y + 50;
-        reg_event_str(COL2X(0), y, COLOR_LIGHT_BLUE, "Home", EVID_HOME);
-        reg_event_str(COL2X(7), y, COLOR_LIGHT_BLUE, "Up", EVID_PGUP);
-        reg_event_str(COL2X(12), y, COLOR_LIGHT_BLUE, "Dn", EVID_PGDN);
-        reg_event_str(COL2X(17), y, COLOR_LIGHT_BLUE, "End", EVID_END);
-        // - DEL and VIEW
-        y += 130;
-        reg_event_str(0, y, COLOR_LIGHT_BLUE, "Del", EVID_DEL);
+        reg_event_str(COL2X(0), CTRL_Y1, COLOR_LIGHT_BLUE, "Home", EVID_HOME);
+        reg_event_str(COL2X(7), CTRL_Y1, COLOR_LIGHT_BLUE, "Up", EVID_PGUP);
+        reg_event_str(COL2X(12), CTRL_Y1, COLOR_LIGHT_BLUE, "Dn", EVID_PGDN);
+        reg_event_str(COL2X(17), CTRL_Y1, COLOR_LIGHT_BLUE, "End", EVID_END);
+        // - MODE SELECT: CAMERA, GALLERY, and LOCATION
+        reg_event_str(0, CTRL_Y2, COLOR_LIGHT_BLUE, "Cam", EVID_MODE_CAMERA);
+        reg_event_str(sdlx_win_width/2-COL2X(3.5), CTRL_Y2, COLOR_LIGHT_BLUE, "Gallery", EVID_MODE_GALLERY); 
+        reg_event_str(sdlx_win_width-COL2X(3), CTRL_Y2, COLOR_LIGHT_BLUE, "Loc", EVID_MODE_LOCATION);
         // - MOTION
         sdlx_register_event(NULL, EVID_MOTION);
         // - MAP_SCALE_PLUS, MAP_SCALE_MINUS, MAP_CENTER
@@ -153,8 +169,8 @@ void location(void)
                       COLOR_LIGHT_BLUE, "-", EVID_MAP_SCALE_MINUS);
         reg_event_str(MAP_W-COL2X(3.5), MAP_Y, 
                       COLOR_LIGHT_BLUE, "Ctr", EVID_MAP_CENTER);
-        // - STG, TAKE, QUIT
-        sdlx_register_control_events(EVID_STG, "Stg", EVID_MODE_SLCT, "Location", EVID_QUIT, "X");
+        // - TOGGLE_DEL_MODE, SETTINGS, QUIT
+        sdlx_register_control_events(EVID_TOGGLE_DEL_MODE, "Del", EVID_SETTINGS, "Stg", EVID_QUIT, "X");
 
         // present the display
         sdlx_display_present();
@@ -179,10 +195,6 @@ void location(void)
                 break;
             case EVID_SHOW_README_FILE:
                 show_file(data_dir, "README");
-                break;
-            case EVID_DEL:
-                del_mode = !del_mode;
-                display_init_needed = true;
                 break;
             case EVID_MOTION_BEGIN:
                 motioning_state = (event.u.motion_begin.y >= PHOTOS_Y 
@@ -226,12 +238,14 @@ void location(void)
             case EVID_MAP_SCALE_PLUS:
                 if (map_w_miles_idx < MAX_MAP_W_MILES_TBL-1) {
                     map_w_miles_idx++;
+                    clear_selected();
                     display_init_needed = true;
                 }
                 break;
             case EVID_MAP_SCALE_MINUS:
                 if (map_w_miles_idx > 0) {
                     map_w_miles_idx--;
+                    clear_selected();
                     display_init_needed = true;
                 }
                 break;
@@ -251,11 +265,22 @@ void location(void)
             case EVID_PGDN:
                 y_top += (2 * SPACING);
                 break;
-            case EVID_MODE_SLCT:
-                mode = (mode + 1) % MAX_MODE;
+            case EVID_MODE_CAMERA:
+                mode = MODE_CAMERA;
                 switch_mode = true;
                 break;
-            case EVID_STG:
+            case EVID_MODE_GALLERY:
+                mode = MODE_GALLERY;
+                switch_mode = true;
+                break;
+            case EVID_MODE_LOCATION:
+                // nothing to do, already in MODE_LOCATION
+                break;
+            case EVID_TOGGLE_DEL_MODE:
+                del_mode = !del_mode;
+                display_init_needed = true;
+                break;
+            case EVID_SETTINGS:
                 settings();
                 break;
             }
@@ -284,7 +309,6 @@ void map_location_init(void)
 
     map_lat_cosine = cosd(map_latitude);
 }
-
 
 void sanitize_map_lat_and_long(void)
 {

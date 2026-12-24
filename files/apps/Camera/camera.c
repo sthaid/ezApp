@@ -1,10 +1,20 @@
+// xxx use texture for the button?  first time the code
+// xxx dont register take_photo this if max_photos is >= MAX_PHOTOS
+// xxx if enabled, add param for enabling shutter sound
+// xxx test print_interval
+
 #include "apps/Camera/common.h"
 
-#define TAKE_BUTTON_X_CTR_PORTRAIT   500
-#define TAKE_BUTTON_Y_CTR_PORTRAIT   1500
-#define TAKE_BUTTON_X_CTR_LANDSCAPE  1500
-#define TAKE_BUTTON_Y_CTR_LANDSCAPE  500
-#define TAKE_BUTTON_RADIUS           75
+#define TAKE_BUTTON_X_CTR  (orient == PORTRAIT ? 500 : 1500)
+#define TAKE_BUTTON_Y_CTR  (orient == PORTRAIT ? 1500 : 500)
+#define TAKE_BUTTON_RADIUS 75
+
+#define EVID_MODE_CAMERA       1
+#define EVID_MODE_LOCATION     2
+#define EVID_MODE_GALLERY      3
+#define EVID_SETTINGS          4
+#define EVID_TAKE_PHOTO        5
+#define EVID_RESET_ZOOM        6
 
 void display_error(char *err_str);
 void print_interval(void);
@@ -41,7 +51,7 @@ void camera(void)
     rc = util_camera_open(&min_zoom, &max_zoom);
     if (rc != 0) {
         display_error("open camera");
-        mode = MODE_GALLERY_VIEW;
+        mode = MODE_GALLERY;
         goto cleanup_and_return;
     }
     printf("I %s: camera init returned min_zoom=%f max_zoom=%f\n",
@@ -57,7 +67,7 @@ void camera(void)
     // runtime loop
     while (!switch_mode && !end_program) {
         // enable this to adjust the timeout passed to sdlx_get_event
-        print_interval();
+        // print_interval();
 
         // get device orientation and set the roation value that
         // will be passed to the util_camera routines
@@ -71,7 +81,7 @@ void camera(void)
         preview_pixels = util_camera_get_preview_frame(rotate, &w, &h);
         if (preview_pixels == NULL) {
             display_error("no preview");
-            mode = MODE_GALLERY_VIEW;
+            mode = MODE_GALLERY;
             goto cleanup_and_return;
         }
 
@@ -106,37 +116,29 @@ void camera(void)
         sdlx_render_texture(t, NULL, &dest);
 
         // dispaly status info
-        // xxx also zoom
-        if (orient == PORTRAIT) {
-            sdlx_render_printf(0, 1900, "%s", "Portrait");
-        } else {
-            sdlx_render_printf(1400, 0, "%s", "Landscape");
-        }
+        int x = (orient == PORTRAIT ? 0 : 1350);
+        int y = (orient == PORTRAIT ? 1600 : 0);
+        sdlx_render_printf(x, y, "%s\nZoom=%0.2f", 
+                           orient == PORTRAIT ? "Portrait" : "Landscape",
+                           curr_zoom);
 
         // register events
-        // xxx todo< work needed here
-        // xxx use texture for the button?  first time the code
-        // xxx dont register this if max_photos is >= MAX_PHOTOS
-        // xxx consider MAX_PHOTOS 10000
-        // xxx ctrl to reset zoom
-        sdlx_register_control_events(EVID_STG, "Stg", EVID_MODE_SLCT, "Camera", EVID_QUIT, "X");
-        sdlx_register_event(NULL, EVID_PINCH);  // for zoom adjust
-        if (orient == PORTRAIT) {
-            sdlx_render_fill_circle(TAKE_BUTTON_X_CTR_PORTRAIT, TAKE_BUTTON_Y_CTR_PORTRAIT,
-                                    TAKE_BUTTON_RADIUS, COLOR_WHITE);
-            loc.x = TAKE_BUTTON_X_CTR_PORTRAIT - TAKE_BUTTON_RADIUS;
-            loc.y = TAKE_BUTTON_Y_CTR_PORTRAIT - TAKE_BUTTON_RADIUS;
-            loc.w = 2 * TAKE_BUTTON_RADIUS;
-            loc.h = 2 * TAKE_BUTTON_RADIUS;
-        } else {
-            sdlx_render_fill_circle(TAKE_BUTTON_X_CTR_LANDSCAPE, TAKE_BUTTON_Y_CTR_LANDSCAPE,
-                                    TAKE_BUTTON_RADIUS, COLOR_WHITE);
-            loc.x = TAKE_BUTTON_X_CTR_LANDSCAPE - TAKE_BUTTON_RADIUS;
-            loc.y = TAKE_BUTTON_Y_CTR_LANDSCAPE - TAKE_BUTTON_RADIUS;
-            loc.w = 2 * TAKE_BUTTON_RADIUS;
-            loc.h = 2 * TAKE_BUTTON_RADIUS;
-        }
-        sdlx_register_event(&loc, EVID_TAKE);
+        sdlx_register_control_events(EVID_RESET_ZOOM, "RstZm", EVID_SETTINGS, "Stg", EVID_QUIT, "X");
+
+        reg_event_show_readme_file();
+
+        sdlx_register_event(NULL, EVID_PINCH);  // used for zoom adjust
+
+        reg_event_str(0, CTRL_Y2, COLOR_LIGHT_BLUE, "Cam", EVID_MODE_CAMERA);
+        reg_event_str(sdlx_win_width/2-COL2X(3.5), CTRL_Y2, COLOR_LIGHT_BLUE, "Gallery", EVID_MODE_GALLERY);
+        reg_event_str(sdlx_win_width-COL2X(3), CTRL_Y2, COLOR_LIGHT_BLUE, "Loc", EVID_MODE_LOCATION);
+
+        sdlx_render_fill_circle(TAKE_BUTTON_X_CTR, TAKE_BUTTON_Y_CTR, TAKE_BUTTON_RADIUS, COLOR_WHITE);
+        loc.x = TAKE_BUTTON_X_CTR- TAKE_BUTTON_RADIUS;
+        loc.y = TAKE_BUTTON_Y_CTR- TAKE_BUTTON_RADIUS;
+        loc.w = 2 * TAKE_BUTTON_RADIUS;
+        loc.h = 2 * TAKE_BUTTON_RADIUS;
+        sdlx_register_event(&loc, EVID_TAKE_PHOTO);
 
         // present the display
         sdlx_display_present();
@@ -155,12 +157,18 @@ void camera(void)
         case EVID_SHOW_README_FILE:
             show_file(data_dir, "README");
             break; 
-        case EVID_MODE_SLCT:
-            // xxx separate events
-            mode = (mode + 1) % MAX_MODE;
+        case EVID_MODE_CAMERA:
+            // nothing to do, already in MODE_CAMERA
+            break;
+        case EVID_MODE_GALLERY:
+            mode = MODE_GALLERY;
             switch_mode = true;
             break;
-        case EVID_STG:
+        case EVID_MODE_LOCATION:
+            mode = MODE_LOCATION;
+            switch_mode = true;
+            break;
+        case EVID_SETTINGS:
             settings();
             break;
         case EVID_PINCH:
@@ -169,13 +177,16 @@ void camera(void)
             if (curr_zoom > max_zoom) curr_zoom = max_zoom;
             util_camera_set_zoom(curr_zoom);
             break;
-        case EVID_TAKE:
+        case EVID_RESET_ZOOM:
+            curr_zoom = 1;
+            util_camera_set_zoom(curr_zoom);
+            break;
+        case EVID_TAKE_PHOTO:
             // play the shutter sound
-            // xxx if enabled, add param for enabling shutter sound
             sdlx_audio_play_buff(shutter, num_shutter_samples, 1, 1, false);
 
             // clear display while the photo is being taken
-            // xxx test this
+            // xxx reduce this duration
             sdlx_display_init(COLOR_BLACK, orient);
             sdlx_display_present();
 
@@ -189,8 +200,9 @@ void camera(void)
             }
             printf("I %s: util_camera_take_photo duration = %ld ms\n", progname, (end_us - start_us) / 1000);
 
-            // move the new photo to the gallery
-            move_photo_to_gallery("tmp", "photo.jpg");
+            // add the new new photo to the gallery
+            // xxx time this
+            add_photo("tmp", "photo.jpg");
             break;
         }
     }
