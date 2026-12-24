@@ -31,7 +31,6 @@
 #define CTRL_Y2   (CTRLS_Y+180)
 
 // each photo uses about 5M, so total usage for 5000 photos is about 25G
-// xxx maybe 10000
 #define MAX_PHOTOS 5000
 
 #define MODE_CAMERA    0

@@ -85,7 +85,7 @@ void gallery(void)
         reg_event_str(COL2X(17), CTRL_Y1, COLOR_LIGHT_BLUE, "End", EVID_GAL_END);
 
         reg_event_str(0, CTRL_Y2, COLOR_LIGHT_BLUE, "Cam", EVID_GAL_MODE_CAMERA);
-        reg_event_str(sdlx_win_width/2-COL2X(3.5), CTRL_Y2, COLOR_LIGHT_BLUE, "Gallery", EVID_GAL_MODE_GALLERY);
+        reg_event_str(sdlx_win_width/2-COL2X(3.5), CTRL_Y2, COLOR_WHITE, "Gallery", EVID_GAL_MODE_GALLERY);
         reg_event_str(sdlx_win_width-COL2X(3), CTRL_Y2, COLOR_LIGHT_BLUE, "Loc", EVID_GAL_MODE_LOCATION);
 
         sdlx_register_event(NULL, EVID_MOTION);

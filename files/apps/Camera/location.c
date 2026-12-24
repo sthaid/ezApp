@@ -159,7 +159,7 @@ void location(void)
         // - MODE SELECT: CAMERA, GALLERY, and LOCATION
         reg_event_str(0, CTRL_Y2, COLOR_LIGHT_BLUE, "Cam", EVID_LOC_MODE_CAMERA);
         reg_event_str(sdlx_win_width/2-COL2X(3.5), CTRL_Y2, COLOR_LIGHT_BLUE, "Gallery", EVID_LOC_MODE_GALLERY); 
-        reg_event_str(sdlx_win_width-COL2X(3), CTRL_Y2, COLOR_LIGHT_BLUE, "Loc", EVID_LOC_MODE_LOCATION);
+        reg_event_str(sdlx_win_width-COL2X(3), CTRL_Y2, COLOR_WHITE, "Loc", EVID_LOC_MODE_LOCATION);
         // - MOTION
         sdlx_register_event(NULL, EVID_MOTION);
         // - MAP_SCALE_PLUS, MAP_SCALE_MINUS, MAP_CENTER

@@ -1,11 +1,6 @@
-// xxx use texture for the button?  first time the code
-// xxx dont register take_photo this if max_photos is >= MAX_PHOTOS
-// xxx if enabled, add param for enabling shutter sound
-// xxx test print_interval
-
-// xxx don't highlight the mode we are currently in
-// xxx STG  Used   2 G
-// xxx check interval
+// xxx first shutter sound not played, following startup of ezApp on Android
+// xxx try to defer the metadata init to make the take photo quicker
+// xxx reduce number of debug prints
 
 #include "apps/Camera/common.h"
 
@@ -140,16 +135,18 @@ void camera(void)
 
         sdlx_register_event(NULL, EVID_PINCH);  // used for zoom adjust
 
-        reg_event_str(0, CTRL_Y2, COLOR_LIGHT_BLUE, "Cam", EVID_CAM_MODE_CAMERA);
+        reg_event_str(0, CTRL_Y2, COLOR_WHITE, "Cam", EVID_CAM_MODE_CAMERA);
         reg_event_str(sdlx_win_width/2-COL2X(3.5), CTRL_Y2, COLOR_LIGHT_BLUE, "Gallery", EVID_CAM_MODE_GALLERY);
         reg_event_str(sdlx_win_width-COL2X(3), CTRL_Y2, COLOR_LIGHT_BLUE, "Loc", EVID_CAM_MODE_LOCATION);
 
-        sdlx_render_fill_circle(TAKE_BUTTON_X_CTR, TAKE_BUTTON_Y_CTR, TAKE_BUTTON_RADIUS, COLOR_WHITE);
-        loc.x = TAKE_BUTTON_X_CTR- TAKE_BUTTON_RADIUS;
-        loc.y = TAKE_BUTTON_Y_CTR- TAKE_BUTTON_RADIUS;
-        loc.w = 2 * TAKE_BUTTON_RADIUS;
-        loc.h = 2 * TAKE_BUTTON_RADIUS;
-        sdlx_register_event(&loc, EVID_CAM_TAKE_PHOTO);
+        if (max_photos < MAX_PHOTOS) {
+            sdlx_render_fill_circle(TAKE_BUTTON_X_CTR, TAKE_BUTTON_Y_CTR, TAKE_BUTTON_RADIUS, COLOR_WHITE);
+            loc.x = TAKE_BUTTON_X_CTR- TAKE_BUTTON_RADIUS;
+            loc.y = TAKE_BUTTON_Y_CTR- TAKE_BUTTON_RADIUS;
+            loc.w = 2 * TAKE_BUTTON_RADIUS;
+            loc.h = 2 * TAKE_BUTTON_RADIUS;
+            sdlx_register_event(&loc, EVID_CAM_TAKE_PHOTO);
+        }
 
         // present the display
         sdlx_display_present();
