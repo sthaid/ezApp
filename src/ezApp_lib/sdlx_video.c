@@ -68,6 +68,7 @@ int          logical_win_width_portrait, logical_win_height_portrait;
 int          logical_win_width_landscape, logical_win_height_landscape;
 double       scale_events_x;
 double       scale_events_y;
+bool         redraw_needed;
 
 //
 // prototypes
@@ -305,6 +306,7 @@ static bool event_watcher(void* userdata, SDL_Event* event)
         break;
     case SDL_EVENT_DID_ENTER_FOREGROUND:
         INFO("now in the foreground\n");
+        redraw_needed = true;
         break;
     default:
         break;
