@@ -81,6 +81,12 @@ char    photos_dir[100];
 photo_t photos[MAX_PHOTOS];
 int     max_photos;
 
+float  *shutter_full_volume;
+float  *shutter_adjusted_volume;
+int     num_shutter_samples;
+bool    shutter_mute;
+int     shutter_volume;
+
 //
 // prototypes
 //
@@ -91,7 +97,7 @@ void location(void);
 
 int photo_init(void);
 void photo_cleanup(void);
-void add_photo(char *dir, char *file);
+int add_photo(char *dir, char *file);
 void delete_photo(int idx);
 void show_photo(int idx);
 void find_nearest_city(double req_latitude, double req_longitude,

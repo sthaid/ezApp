@@ -28,22 +28,22 @@
 #define MIN_MAP_LONGITUDE -180
 #define MAX_MAP_LONGITUDE  180
 
-#define EVID_MODE_CAMERA       1
-#define EVID_MODE_LOCATION     2
-#define EVID_MODE_GALLERY      3
-#define EVID_SETTINGS          4
-#define EVID_NOOP              5
-#define EVID_TOGGLE_DEL_MODE   6
-#define EVID_HOME              7
-#define EVID_END               8
-#define EVID_PGUP              9
-#define EVID_PGDN              10
-#define EVID_MAP_SCALE_PLUS    11
-#define EVID_MAP_SCALE_MINUS   12
-#define EVID_MAP_CENTER        13
-#define EVID_SHOW_PHOTO        100000  // for length MAX_PHOTOS
-#define EVID_DELETE_PHOTO      200000  // for length MAX_PHOTOS
-#define EVID_MAP               300000  // for length MAX_HEAD
+#define EVID_LOC_MODE_CAMERA       1
+#define EVID_LOC_MODE_LOCATION     2
+#define EVID_LOC_MODE_GALLERY      3
+#define EVID_LOC_SETTINGS          4
+#define EVID_LOC_NOOP              5
+#define EVID_LOC_TOGGLE_DEL_MODE   6
+#define EVID_LOC_HOME              7
+#define EVID_LOC_END               8
+#define EVID_LOC_PGUP              9
+#define EVID_LOC_PGDN              10
+#define EVID_LOC_MAP_SCALE_PLUS    11
+#define EVID_LOC_MAP_SCALE_MINUS   12
+#define EVID_LOC_MAP_CENTER        13
+#define EVID_LOC_SHOW_PHOTO        100000  // for length MAX_PHOTOS
+#define EVID_LOC_DELETE_PHOTO      200000  // for length MAX_PHOTOS
+#define EVID_LOC_MAP               300000  // for length MAX_HEAD
 
 //
 // typedefs
@@ -150,27 +150,27 @@ void location(void)
         // register events 
         // - override any SHOW_PHOTO events that have been
         //   registered in the controls area
-        reg_event_fill_rect(0, CTRLS_Y, CTRLS_W, CTRLS_H, COLOR_BLACK, EVID_NOOP);
+        reg_event_fill_rect(0, CTRLS_Y, CTRLS_W, CTRLS_H, COLOR_BLACK, EVID_LOC_NOOP);
         // - HOME, PGUP, PGDN, and END
-        reg_event_str(COL2X(0), CTRL_Y1, COLOR_LIGHT_BLUE, "Home", EVID_HOME);
-        reg_event_str(COL2X(7), CTRL_Y1, COLOR_LIGHT_BLUE, "Up", EVID_PGUP);
-        reg_event_str(COL2X(12), CTRL_Y1, COLOR_LIGHT_BLUE, "Dn", EVID_PGDN);
-        reg_event_str(COL2X(17), CTRL_Y1, COLOR_LIGHT_BLUE, "End", EVID_END);
+        reg_event_str(COL2X(0), CTRL_Y1, COLOR_LIGHT_BLUE, "Home", EVID_LOC_HOME);
+        reg_event_str(COL2X(7), CTRL_Y1, COLOR_LIGHT_BLUE, "Up", EVID_LOC_PGUP);
+        reg_event_str(COL2X(12), CTRL_Y1, COLOR_LIGHT_BLUE, "Dn", EVID_LOC_PGDN);
+        reg_event_str(COL2X(17), CTRL_Y1, COLOR_LIGHT_BLUE, "End", EVID_LOC_END);
         // - MODE SELECT: CAMERA, GALLERY, and LOCATION
-        reg_event_str(0, CTRL_Y2, COLOR_LIGHT_BLUE, "Cam", EVID_MODE_CAMERA);
-        reg_event_str(sdlx_win_width/2-COL2X(3.5), CTRL_Y2, COLOR_LIGHT_BLUE, "Gallery", EVID_MODE_GALLERY); 
-        reg_event_str(sdlx_win_width-COL2X(3), CTRL_Y2, COLOR_LIGHT_BLUE, "Loc", EVID_MODE_LOCATION);
+        reg_event_str(0, CTRL_Y2, COLOR_LIGHT_BLUE, "Cam", EVID_LOC_MODE_CAMERA);
+        reg_event_str(sdlx_win_width/2-COL2X(3.5), CTRL_Y2, COLOR_LIGHT_BLUE, "Gallery", EVID_LOC_MODE_GALLERY); 
+        reg_event_str(sdlx_win_width-COL2X(3), CTRL_Y2, COLOR_LIGHT_BLUE, "Loc", EVID_LOC_MODE_LOCATION);
         // - MOTION
         sdlx_register_event(NULL, EVID_MOTION);
         // - MAP_SCALE_PLUS, MAP_SCALE_MINUS, MAP_CENTER
         reg_event_str(MAP_W-COL2X(1.5), MAP_Y+0.333*MAP_H-ROW2Y(0.5), 
-                      COLOR_LIGHT_BLUE, "+", EVID_MAP_SCALE_PLUS);
+                      COLOR_LIGHT_BLUE, "+", EVID_LOC_MAP_SCALE_PLUS);
         reg_event_str(MAP_W-COL2X(1.5), MAP_Y+0.666*MAP_H-ROW2Y(0.5), 
-                      COLOR_LIGHT_BLUE, "-", EVID_MAP_SCALE_MINUS);
+                      COLOR_LIGHT_BLUE, "-", EVID_LOC_MAP_SCALE_MINUS);
         reg_event_str(MAP_W-COL2X(3.5), MAP_Y, 
-                      COLOR_LIGHT_BLUE, "Ctr", EVID_MAP_CENTER);
+                      COLOR_LIGHT_BLUE, "Ctr", EVID_LOC_MAP_CENTER);
         // - TOGGLE_DEL_MODE, SETTINGS, QUIT
-        sdlx_register_control_events(EVID_TOGGLE_DEL_MODE, "Del", EVID_SETTINGS, "Stg", EVID_QUIT, "X");
+        sdlx_register_control_events(EVID_LOC_TOGGLE_DEL_MODE, "Del", EVID_LOC_SETTINGS, "Stg", EVID_QUIT, "X");
 
         // present the display
         sdlx_display_present();
@@ -179,14 +179,14 @@ void location(void)
         sdlx_get_event(-1, &event);
 
         // process events
-        if (event.event_id >= EVID_MAP && event.event_id < EVID_MAP+MAX_HEAD) {
-            int i = event.event_id - EVID_MAP;
+        if (event.event_id >= EVID_LOC_MAP && event.event_id < EVID_LOC_MAP+MAX_HEAD) {
+            int i = event.event_id - EVID_LOC_MAP;
             set_selected(head[i].e_idx, head[i].n_idx);
-        } else if (event.event_id >= EVID_SHOW_PHOTO && event.event_id < EVID_SHOW_PHOTO+max_photos) {
-            int idx = event.event_id - EVID_SHOW_PHOTO; 
+        } else if (event.event_id >= EVID_LOC_SHOW_PHOTO && event.event_id < EVID_LOC_SHOW_PHOTO+max_photos) {
+            int idx = event.event_id - EVID_LOC_SHOW_PHOTO; 
             show_photo(idx);
-        } else if (event.event_id >= EVID_DELETE_PHOTO && event.event_id < EVID_DELETE_PHOTO+max_photos) {
-            int idx = event.event_id - EVID_DELETE_PHOTO;
+        } else if (event.event_id >= EVID_LOC_DELETE_PHOTO && event.event_id < EVID_LOC_DELETE_PHOTO+max_photos) {
+            int idx = event.event_id - EVID_LOC_DELETE_PHOTO;
             delete_photo(idx);
         } else {
             switch (event.event_id) {
@@ -235,52 +235,52 @@ void location(void)
                 }
                 motioning_state = MOTIONING_OFF;
                 break;
-            case EVID_MAP_SCALE_PLUS:
+            case EVID_LOC_MAP_SCALE_PLUS:
                 if (map_w_miles_idx < MAX_MAP_W_MILES_TBL-1) {
                     map_w_miles_idx++;
                     clear_selected();
                     display_init_needed = true;
                 }
                 break;
-            case EVID_MAP_SCALE_MINUS:
+            case EVID_LOC_MAP_SCALE_MINUS:
                 if (map_w_miles_idx > 0) {
                     map_w_miles_idx--;
                     clear_selected();
                     display_init_needed = true;
                 }
                 break;
-            case EVID_MAP_CENTER:
+            case EVID_LOC_MAP_CENTER:
                 map_location_init();
                 display_init_needed = true;
                 break;
-            case EVID_HOME:
+            case EVID_LOC_HOME:
                 y_top = 0;
                 break;
-            case EVID_END:
+            case EVID_LOC_END:
                 y_top = 1e99;
                 break;
-            case EVID_PGUP:
+            case EVID_LOC_PGUP:
                 y_top -= (2 * SPACING);
                 break;
-            case EVID_PGDN:
+            case EVID_LOC_PGDN:
                 y_top += (2 * SPACING);
                 break;
-            case EVID_MODE_CAMERA:
+            case EVID_LOC_MODE_CAMERA:
                 mode = MODE_CAMERA;
                 switch_mode = true;
                 break;
-            case EVID_MODE_GALLERY:
+            case EVID_LOC_MODE_GALLERY:
                 mode = MODE_GALLERY;
                 switch_mode = true;
                 break;
-            case EVID_MODE_LOCATION:
+            case EVID_LOC_MODE_LOCATION:
                 // nothing to do, already in MODE_LOCATION
                 break;
-            case EVID_TOGGLE_DEL_MODE:
+            case EVID_LOC_TOGGLE_DEL_MODE:
                 del_mode = !del_mode;
                 display_init_needed = true;
                 break;
-            case EVID_SETTINGS:
+            case EVID_LOC_SETTINGS:
                 settings();
                 break;
             }
@@ -428,7 +428,7 @@ void display_map(void)
 
         sdlx_render_printf_ex(loc.x+15, loc.y+15, 35, COLOR_BLACK, loc.w-30, "%s", name);
 
-        sdlx_register_event(&loc, EVID_MAP + i);
+        sdlx_register_event(&loc, EVID_LOC_MAP + i);
     }
 
     if (map_loc_state[0] != '\0') {
@@ -532,11 +532,11 @@ void display_photos(void)
             // however picoc does not handle that correctly, 
             // instead the following code is used
             idx = ((char*)photo - (char*)&photos[0]) / sizeof(photo_t);
-            sdlx_register_event(&dest, EVID_SHOW_PHOTO+idx);
+            sdlx_register_event(&dest, EVID_LOC_SHOW_PHOTO+idx);
 
             if (del_mode) {
                 reg_event_str(dest.x + THUMB - sdlx_char_width_dflt, dest.y,
-                              COLOR_RED, "X", EVID_DELETE_PHOTO+idx);
+                              COLOR_RED, "X", EVID_LOC_DELETE_PHOTO+idx);
             }
 
             sdlx_render_printf_ex(dest.x, dest.y, FONT_SMALL, COLOR_WHITE, FLAG_NONE, "%d", md->num);

@@ -1,5 +1,8 @@
 #include "apps/Camera/common.h"
 
+#define EVID_STG_SHUTTER_MUTE    1
+#define EVID_STG_SHUTTER_VOLUME  2
+
 int get_usage_at_path(char *path, long *k);
 int get_filesystem_usage_info(char *path, long *size, long *used, long *avail, int *percent_used);
 
@@ -13,6 +16,7 @@ void settings(void)
     int  rc, percent_used;
     sdlx_event_t event;
     long used, avail, size;
+    sdlx_loc_t *loc;
 
     // loop until done flag is set
     while (!done) {
@@ -24,37 +28,42 @@ void settings(void)
         rc = get_usage_at_path(photos_dir, &used);
         if (rc == 0) {
             if (K2G(used) < 1) {
-                sdlx_render_printf(0, ROW2Y(2), " Used  %0.3f G", K2G(used));
+                sdlx_render_printf(0, ROW2Y(2), " Used %0.3f G", K2G(used));
             } else {
-                sdlx_render_printf(0, ROW2Y(2), " Used  %3.0f G", K2G(used));
+                sdlx_render_printf(0, ROW2Y(2), " Used %0.0f G", K2G(used));
             }
         } else {
-            sdlx_render_printf(0, ROW2Y(2), " Used  ?");
+            sdlx_render_printf(0, ROW2Y(2), " Used ?");
         }
+        sdlx_render_printf(0, ROW2Y(3), " Num  %d", max_photos);
+        sdlx_render_printf(0, ROW2Y(4), " MAX  %d", MAX_PHOTOS);
 
         // display filesystem usage info
-        sdlx_render_printf(0, ROW2Y(4), "Filesystem:");
+        sdlx_render_printf(0, ROW2Y(6), "Filesystem:");
         rc = get_filesystem_usage_info(".", &size, &used, &avail, &percent_used);
         if (rc == 0) {
-            sdlx_render_printf(0, ROW2Y(5), " Size  %3.0f G", K2G(size));
-            sdlx_render_printf(0, ROW2Y(6), " Used  %3.0f G  %d%%", K2G(used), percent_used);
-            sdlx_render_printf(0, ROW2Y(7), " Avail %3.0f G", K2G(avail));
+            sdlx_render_printf(0, ROW2Y(7), " Size  %3.0f G", K2G(size));
+            sdlx_render_printf(0, ROW2Y(8), " Used  %3.0f G  %d%%", K2G(used), percent_used);
+            sdlx_render_printf(0, ROW2Y(9), " Avail %3.0f G", K2G(avail));
         } else {
-            sdlx_render_printf(0, ROW2Y(5), " Total ?");
-            sdlx_render_printf(0, ROW2Y(6), " Used  ?");
-            sdlx_render_printf(0, ROW2Y(7), " Avail ?");
+            sdlx_render_printf(0, ROW2Y(7), " Total ?");
+            sdlx_render_printf(0, ROW2Y(8), " Used  ?");
+            sdlx_render_printf(0, ROW2Y(9), " Avail ?");
         }
 
-        // display number of photos
-        // xxx add MAX_PHOTOS
-        sdlx_render_printf(0, ROW2Y(9), "NumPhotos = %d", max_photos);
+        // shutter mute and volume
+        sdlx_render_printf(0, ROW2Y(11), "Shutter:");
+        loc = sdlx_render_printf_ex(0, ROW2Y(12), FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
+                                    " Mute   %s", shutter_mute ? "Muted" : "UnMuted");
+        sdlx_register_event(loc, EVID_STG_SHUTTER_MUTE);
+        loc = sdlx_render_printf_ex(0, ROW2Y(13), FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
+                                    " Volume %d %%", shutter_volume);
+        sdlx_register_event(loc, EVID_STG_SHUTTER_VOLUME);
 
         // register control event exit settings
         sdlx_register_control_events(0, NULL,
                                      0, NULL,
                                      EVID_QUIT, "X");
-
-        // xxx add controls to mute shutter and adjust volume of shutter
 
         // present the display
         sdlx_display_present();
@@ -66,6 +75,35 @@ void settings(void)
         switch (event.event_id) {
         case EVID_QUIT:
             done = true;
+            break;
+        case EVID_STG_SHUTTER_MUTE:
+            shutter_mute = !shutter_mute;
+            util_set_numeric_param(data_dir, "shutter_mute", shutter_mute);
+            break;
+        case EVID_STG_SHUTTER_VOLUME:
+            char *str;
+            int cnt;
+
+            str = sdlx_get_input_str(NULL, true, NULL);
+            if (strlen(str) == 0) {
+                sdlx_show_toast("Cancelled");
+                break;
+            }
+
+            cnt = sscanf(str, "%d", &shutter_volume);
+            if (cnt != 1) {
+                sdlx_show_toast("Invalid Entry");
+                break;
+            }
+            if (shutter_volume < 0) shutter_volume = 0;
+            if (shutter_volume > 100) shutter_volume = 100;
+
+            util_set_numeric_param(data_dir, "shutter_volume", shutter_volume);
+
+            float scale = shutter_volume / 100.0;
+            for (int i = 0; i < num_shutter_samples; i++) {
+                shutter_adjusted_volume[i] = shutter_full_volume[i] * scale;
+            }
             break;
         }
     }

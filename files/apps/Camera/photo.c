@@ -22,7 +22,6 @@ int photo_init(void)
     long        t_start;
 
     // init global variable photos_dir
-    // xxx is this global?
     sprintf(photos_dir, "%s/photos", data_dir);
 
 #ifdef TEST_MODE
@@ -159,17 +158,17 @@ int create_test_mode_photos(void)
 
 // ------------------ ADD PHOTO  -----------------------
 
-void add_photo(char *dir, char *file)
+int add_photo(char *dir, char *file)
 {
     int num;
     char photo_filename[100];
     metadata_t *md;
 
-    // xxx del tmp/photo.jpg on error path
     // if photos array is full then break
     if (max_photos == MAX_PHOTOS) {
         printf("E %s: photos array is full\n", progname);
-        return;
+        util_delete_file(dir, file);
+        return -1;
     }
 
     // determine the photo number
@@ -189,13 +188,16 @@ void add_photo(char *dir, char *file)
     if (md == NULL) {
         printf("E %s: create_and_map_metadata_file(%d) failed\n", progname, num);
         util_delete_file(photos_dir, photo_filename);
-        return;
+        return -1;
     }
     
     // add photo to list
     photos[max_photos].num = num;
     photos[max_photos].md = md;
     max_photos++;
+
+    // success
+    return 0;
 }
 
 // ------------------ DELETE PHOTO ---------------------
@@ -308,8 +310,6 @@ void show_photo(int idx)
                 sdlx_destroy_texture(t);
                 t = NULL; texture_w = 0; texture_h = 0;
             }
-            // xxx free pixels
-            // xxx ask cursor to check for errors
             return;
         }
         if (t != NULL && (jpeg_w != texture_w || jpeg_h != texture_h)) {
@@ -320,6 +320,7 @@ void show_photo(int idx)
             t = sdlx_create_texture(jpeg_w, jpeg_h);
             if (t == NULL) {
                 printf("E %s: sdlx_create_texture failed\n", progname);
+                free(pixels);
                 return;
             }
             texture_w = jpeg_w;
@@ -389,9 +390,11 @@ void show_photo(int idx)
             // present the display
             sdlx_display_present();
 
-            // wait for an event, with infinite timeout
+            // wait for an event, use 1 sec timeout when showing the '<' and '>' controls
             sdlx_get_event(!show ? -1 : 1000000, &event);
-            // xxx check for -1
+            if (event.event_id == -1) {
+                continue;
+            }
 
             // process the event
             switch (event.event_id) {
@@ -554,12 +557,13 @@ unsigned int *jpeg_file_to_rgba_pixels_scaled(char *dir, char *file, int w, int 
 // metadata must be unmapped when program terminates
 metadata_t *create_and_map_metadata_file(int num)
 {
-    char        photo_filename[100];
-    char        metadata_filename[100];
-    metadata_t *md;
-    time_t      t;
-    struct tm  *tm;
+    char          photo_filename[100];
+    char          metadata_filename[100];
+    metadata_t   *md;
+    time_t        t;
+    struct tm    *tm;
     unsigned int *pixels;
+    long          start_us, end_us;
 
     // create and map zero filled metadata file
     sprintf(metadata_filename, "%06d.meta", num);
@@ -597,8 +601,13 @@ metadata_t *create_and_map_metadata_file(int num)
                       md->city, sizeof(md->city), md->state, sizeof(md->state));
 
     // - pixels
+    //   xxx can this be deferred
     sprintf(photo_filename, "%06d.jpg", num);
+    start_us = util_microsec_timer();
     pixels = jpeg_file_to_rgba_pixels_scaled(photos_dir, photo_filename, THUMB, THUMB);
+    end_us = util_microsec_timer();
+    printf("I %s: jpeg_file_to_rgba_pixels_scaled duratin = %ld ms\n", 
+           progname, (end_us - start_us) / 1000);
     if (pixels == NULL) {
         util_unmap_file(md, sizeof(metadata_t));
         util_delete_file(photos_dir, metadata_filename);
