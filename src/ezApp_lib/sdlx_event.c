@@ -118,25 +118,31 @@ static void register_event(sdlx_loc_t *loc, int event_id, bool allow_ctrl_event_
         sdlx_render_rect(loc2.x, loc2.y, loc2.w, loc2.h, 3, COLOR_WHITE);
     }
 
-    // if the display orientation is landscape then the caller supplied 
-    // landscape event location is converted to a portrait location;
-    // the portrait location is what is stored the event_tbl
+    // if the display orientation is LANDSCAPE or LANDSCAPE_X then 
+    // the caller supplied landscape event location is converted to a 
+    // portrait location; the portrait location is what is stored the event_tbl
     if (orientation == LANDSCAPE) { 
         int x,y,w,h;
 
-        if (!landscape_flipped) {
-            // normal (typical) top of device at left
-            x = logical_win_width_portrait - (loc2.y + loc2.h);
-            y = loc2.x;
-            w = loc2.h;
-            h = loc2.w;
-        } else {
-            // flipped (atypical) top of device at right
-            x = loc2.y;
-            y = logical_win_height_portrait - (loc2.x + loc2.w);
-            w = loc2.h;
-            h = loc2.w;
-        }
+        // normal (typical) top of device at left
+        x = logical_win_width_portrait - (loc2.y + loc2.h);
+        y = loc2.x;
+        w = loc2.h;
+        h = loc2.w;
+
+        loc2.x = x;
+        loc2.y = y;
+        loc2.w = w;
+        loc2.h = h;
+    }
+    if (orientation == LANDSCAPE_X) { 
+        int x,y,w,h;
+
+        // flipped (atypical) top of device at right
+        x = loc2.y;
+        y = logical_win_height_portrait - (loc2.x + loc2.w);
+        w = loc2.h;
+        h = loc2.w;
 
         loc2.x = x;
         loc2.y = y;
@@ -322,8 +328,16 @@ static void process_sdlx_event(SDL_Event *ev, sdlx_event_t *event)
 
         if (motioning && ev->type == SDL_EVENT_MOUSE_BUTTON_UP) {
             event->event_id = EVID_MOTION_END;
-            event->u.motion_end.x = ev->button.x / scale_events_x;
-            event->u.motion_end.y = ev->button.y / scale_events_y;
+            if (orientation == PORTRAIT) {
+                event->u.motion_end.x = ev->button.x / scale_events_x;
+                event->u.motion_end.y = ev->button.y / scale_events_y;
+            } else if (orientation == LANDSCAPE) {
+                event->u.motion_end.y = logical_win_height - ev->button.x / scale_events_x;
+                event->u.motion_end.x = ev->button.y / scale_events_y;
+            } else { // LANDSCAPE_X
+                event->u.motion_end.y = ev->button.x / scale_events_x;
+                event->u.motion_end.x = logical_win_width - ev->button.y / scale_events_y;
+            }
             set_pending_event = true;
             motioning = false;
         }
@@ -404,9 +418,12 @@ static void process_sdlx_event(SDL_Event *ev, sdlx_event_t *event)
                 if (orientation == PORTRAIT) {
                     event->u.motion_begin.x = ev->motion.x / scale_events_x;
                     event->u.motion_begin.y = ev->motion.y / scale_events_y;
-                } else {
+                } else if (orientation == LANDSCAPE) {
                     event->u.motion_begin.y = logical_win_height - ev->motion.x / scale_events_x;
                     event->u.motion_begin.x = ev->motion.y / scale_events_y;
+                } else {  // LANDSCAPE_X
+                    event->u.motion_begin.y = ev->motion.x / scale_events_x;
+                    event->u.motion_begin.x = logical_win_width - ev->motion.y / scale_events_y;
                 }
                 break;
             }
@@ -417,11 +434,16 @@ static void process_sdlx_event(SDL_Event *ev, sdlx_event_t *event)
                 event->u.motion.y = ev->motion.y / scale_events_y;
                 event->u.motion.xrel = ev->motion.xrel / scale_events_x;
                 event->u.motion.yrel = ev->motion.yrel / scale_events_y;
-            } else {
+            } else if (orientation == LANDSCAPE) {
                 event->u.motion.y = logical_win_height - ev->motion.x / scale_events_x;
                 event->u.motion.x = ev->motion.y / scale_events_y;
                 event->u.motion.yrel = -ev->motion.xrel / scale_events_x;
                 event->u.motion.xrel = ev->motion.yrel / scale_events_y;
+            } else {   // LANDSCAPE_X
+                event->u.motion.y = ev->motion.x / scale_events_x;
+                event->u.motion.x = logical_win_width - ev->motion.y / scale_events_y;
+                event->u.motion.yrel = ev->motion.xrel / scale_events_x;
+                event->u.motion.xrel = -ev->motion.yrel / scale_events_y;
             }
         }
         break; }

@@ -109,6 +109,7 @@ int main(int argc, char **argv)
             playing_file[0] = '\0';
         }
 
+xxx bars in wrong place
         // get device orientation
         if (test_force_landscape) {
             orientation = LANDSCAPE;
@@ -425,6 +426,7 @@ void register_events(void)
         }
 
         // disable file list scrolling if too few files
+xxx
         if ((orientation == PORTRAIT && max_files <= 5) ||
             (orientation == LANDSCAPE && max_files <= 5))
         {

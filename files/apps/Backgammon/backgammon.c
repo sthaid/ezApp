@@ -98,8 +98,11 @@ int main(int argc, char **argv)
 
     while (!end_program) {
         draw_and_register();
-        sdlx_get_event(-1, &event);
+        sdlx_get_event(250000, &event);
         evid = event.event_id;
+        if (evid == -1) {
+            continue;
+        }
 
         if (evid == EVID_QUIT) {
             end_program = true;
@@ -650,7 +653,7 @@ static void draw_stack(int cx, int y0, int dir, int n, sdlx_color_t col)
 
 static void draw_and_register(void)
 {
-    int pt, x, y, n, cx, winner, bx, dx, dy, top, cw, ch, new_x;
+    int pt, x, y, n, cx, winner, bx, dx, dy, top, cw, ch, new_x, orient;
     sdlx_loc_t loc;
     sdlx_loc_t *ploc;
     sdlx_point_t tri[4];
@@ -665,7 +668,11 @@ static void draw_and_register(void)
     hi    = COLOR_YELLOW;
     legal = COLOR_LIGHT_GREEN;
 
-    sdlx_display_init(COLOR_BLACK, LANDSCAPE);
+    orient = get_device_orientation();
+    if (orient == PORTRAIT) {
+        orient = LANDSCAPE;
+    }
+    sdlx_display_init(COLOR_BLACK, orient);
 
     winner = -1;
     if (game_started) {

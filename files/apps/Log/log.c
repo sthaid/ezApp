@@ -119,8 +119,8 @@ int main(int argc, char **argv)
         // present the display
         sdlx_display_present();
 
-        // wait for event, with infinite timeout
-        sdlx_get_event(-1, &event);
+        // wait for event, with 250 ms timeout
+        sdlx_get_event(250000, &event);
         if (event.event_id == -1) {
             continue;
         }

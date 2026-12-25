@@ -126,7 +126,7 @@ int main(int argc, char **argv)
     orientation = get_device_orientation();
     printf("I %s: orientation is %s\n",
            progname,
-           (orientation == PORTRAIT ? "PORTRAIT" : "LANDSCAPE"));
+           (orientation == PORTRAIT ? "PORTRAIT" : (orientation == LANDSCAPE ? "LANDSCAPE" : "LANDSCAPE_X")));
 
     // test reading a file in the 'data_dir' dir
     int file_len;
@@ -207,13 +207,12 @@ static void page_hndlr()
 
     while (true) {
         // determine orientation for the current pagenum 
-        if ((pagenum == 12) || 
-            (pagenum == 14 && get_device_orientation() == LANDSCAPE) ||
-            (pagenum == 15 && get_device_orientation() == LANDSCAPE)
-                )
-        {
-            orientation = LANDSCAPE;
-        } else {
+        if (pagenum == 12) { // page = Landscape
+            orientation = get_device_orientation();
+            if (orientation == PORTRAIT) orientation = LANDSCAPE;
+        } else if (pagenum == 14 || pagenum == 15) {  // page = Camera or Pinch
+            orientation = get_device_orientation();
+        } else { // all other pages use PORTRAIT
             orientation = PORTRAIT;
         }
 
@@ -265,9 +264,9 @@ static void page_hndlr()
         // present the display
         sdlx_display_present();
 
-        // wait for an event with 50 ms timeout;
+        // wait for an event with 100 ms timeout;
         // if no event available, then redraw display
-        sdlx_get_event(50000, &event);
+        sdlx_get_event(100000, &event);
         if (event.event_id == -1) {
             continue;
         }
@@ -1649,14 +1648,13 @@ static void page_14_exit(void)
 
 static void page_14_draw(void)
 {
-    int w, h, orient, x, y;
+    int w, h, x, y;
     sdlx_loc_t dest;
     unsigned int *pixels;
 
     // get device orientation and set the roation value that
     // will be passed to the util_camera routines
-    orient = get_device_orientation();
-    rotate = (orient == PORTRAIT ? 0 : 270);
+    rotate = (orientation == PORTRAIT ? 0 : (orientation == LANDSCAPE ? 270 : 90));
 
     // get preview pixels
     pixels = util_camera_get_preview_frame(rotate, &w, &h);
@@ -1678,7 +1676,7 @@ static void page_14_draw(void)
     sdlx_set_texture_pixels(t_preview, pixels);
 
     // reder the preview texture
-    if (orient == PORTRAIT) {
+    if (orientation == PORTRAIT) {
         dest.x = 0;
         dest.y = 0;
         dest.w = 1000;
@@ -1693,7 +1691,7 @@ static void page_14_draw(void)
 
     // if the photo texture exists then render it
     if (t_photo) {
-        if (orient == PORTRAIT) {
+        if (orientation == PORTRAIT) {
             dest.x = 0;
             dest.y = 1375;
             dest.w = 400;
@@ -1709,7 +1707,7 @@ static void page_14_draw(void)
 
     // register for events
     sdlx_register_event(NULL, EVID_PINCH);
-    if (orient == PORTRAIT) {
+    if (orientation == PORTRAIT) {
         x = 500;
         y = 1375;
     } else {

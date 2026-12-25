@@ -220,8 +220,11 @@ void show_file(char *data_dir, char *filename)
         sdlx_register_event(NULL, EVID_MOTION);
         sdlx_display_present();
 
-        // wait for event with infinite timeout;
-        sdlx_get_event(-1, &event);
+        // wait for event with 250 ms timeout;
+        sdlx_get_event(250000, &event);
+        if (event.event_id == -1) {
+            continue;
+        }
     
         // process the event
         switch (event.event_id) {
@@ -290,7 +293,7 @@ void reg_event_show_readme_file(void)
 
 // -----------------  GET DEVICE ORIENTATION  ---------------------
 
-// returns PORTRAIT or LANDSCAPE
+// returns PORTRAIT, LANDSCAPE, or LANDSCAPE_X  xxx comment
 int get_device_orientation(void)
 {
     double ax, ay, az;
@@ -315,6 +318,11 @@ int get_device_orientation(void)
     if (ax > 7 && orient != LANDSCAPE) {
         printf("I lib: orientation is now LANDSCAPE\n");
         orient = LANDSCAPE;
+    }
+
+    if (ax < -7 && orient != LANDSCAPE_X) {
+        printf("I lib: orientation is now LANDSCAPE_X\n");
+        orient = LANDSCAPE_X;
     }
 
     return orient;

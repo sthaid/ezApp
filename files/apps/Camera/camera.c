@@ -78,7 +78,7 @@ void camera(void)
         // get device orientation and set the roation value that
         // will be passed to the util_camera routines
         orient = get_device_orientation();
-        rotate = (orient == PORTRAIT ? 0 : 270);
+        rotate = (orient == PORTRAIT ? 0 : (orient == LANDSCAPE ? 270 : 90));
 
         // init the backbuffer to COLOR_BLACK, and setting the orientation
         sdlx_display_init(COLOR_BLACK, orient);

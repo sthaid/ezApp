@@ -60,6 +60,7 @@ void debug_print_cycle_duration(void);
 int main(int argc, char **argv)
 {
     sdlx_event_t event;
+    int orient;
 
     // save args
     progname = argv[0];
@@ -77,7 +78,11 @@ int main(int argc, char **argv)
     // runtime loop
     while (!end_program) {
         // init the backbuffer
-        sdlx_display_init(COLOR_BLACK, LANDSCAPE);
+        orient = get_device_orientation(); 
+        if (orient == PORTRAIT) {
+            orient = LANDSCAPE;
+        }
+        sdlx_display_init(COLOR_BLACK, orient);
 
         // render display and register for events
         display_update();

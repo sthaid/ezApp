@@ -61,7 +61,6 @@ static sdlx_texture_t  *texture_display;
 //
 
 SDL_Window  *window;
-bool         landscape_flipped;
 int          orientation;
 int          logical_win_width, logical_win_height;
 int          logical_win_width_portrait, logical_win_height_portrait;
@@ -314,11 +313,6 @@ static bool event_watcher(void* userdata, SDL_Event* event)
     return 0;
 }
 
-void sdlx_landscape_ctrl(bool flipped)
-{
-    landscape_flipped = flipped;
-}
-
 // ----------------- DISPLAY INIT / PRESENT ---------------
 
 void sdlx_display_init(sdlx_color_t color, int orientation_arg)
@@ -377,15 +371,17 @@ void sdlx_display_present(void)
     SDL_SetRenderTarget(renderer, NULL);
 
     // render the texture_display to the display;
-    // when orientation is landscpe, the texture_display is rotated by 90 degrees
+    // when orientation is LANDSCAPE or LANDSCAPE_X, the texture_display is rotated by 90 degrees
     if (orientation == PORTRAIT) {
         sdlx_render_texture(texture_display, NULL, NULL);
+    } else if (orientation == LANDSCAPE) {
+        sdlx_loc_t dest = {0, 0, real_win_height, real_win_width};
+        sdlx_point_t center = {real_win_width/2, real_win_width/2};
+        sdlx_render_texture_rotated(texture_display, NULL, &dest, 90, &center, FLIP_NONE);
     } else {
         sdlx_loc_t dest = {0, 0, real_win_height, real_win_width};
         sdlx_point_t center = {real_win_width/2, real_win_width/2};
-        sdlx_render_texture_rotated(
-            texture_display, NULL, &dest, 90, &center, 
-            !landscape_flipped ? FLIP_NONE : FLIP_HORIZONTAL_AND_VERTICAL);
+        sdlx_render_texture_rotated(texture_display, NULL, &dest, 90, &center, FLIP_HORIZONTAL_AND_VERTICAL);
     }
 
     // present the display

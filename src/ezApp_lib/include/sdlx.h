@@ -81,8 +81,9 @@ extern int sdlx_win_height;
 // Video: Display Init and Present
 // -------------------------------
 
-#define PORTRAIT  0
-#define LANDSCAPE 1
+#define PORTRAIT    0
+#define LANDSCAPE   1
+#define LANDSCAPE_X 2  // xxx comment
 
 // This is the first step when rendering the display.
 // All pixels of the display_texture are set to the specified color.

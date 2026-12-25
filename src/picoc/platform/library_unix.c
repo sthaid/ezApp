@@ -821,8 +821,9 @@ typedef struct { \n\
 } sdlx_point_t; \n\
 \n\
 /* video display orientation, for call to sdlx_display_init */ \n\
-#define PORTRAIT  0 \n\
-#define LANDSCAPE 1 \n\
+#define PORTRAIT    0 \n\
+#define LANDSCAPE   1 \n\
+#define LANDSCAPE_X 2 \n\
 /* video colors */ \n\
 #define BYTES_PER_PIXEL    4 \n\
 #define COLOR_BLACK        0xff000000   /* abgr */ \n\
