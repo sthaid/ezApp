@@ -1823,6 +1823,7 @@ int pg15_orientation_save;
 double pg15_scale, pg15_focus_x, pg15_focus_y, pg15_span_x, pg15_span_y;
 bool pg15_motioning;
 int pg15_motion_begin_x, pg15_motion_begin_y;
+int pg15_motion_end_x, pg15_motion_end_y;
 
 static void page_15_init(void)
 {
@@ -1837,6 +1838,8 @@ static void page_15_init(void)
     pg15_motioning = false;
     pg15_motion_begin_x = -1;
     pg15_motion_begin_y = -1;
+    pg15_motion_end_x = -1;
+    pg15_motion_end_y = -1;
 }
 
 static void page_15_exit(void)
@@ -1858,7 +1861,13 @@ static void page_15_draw(void)
                            FONT_NORMAL, COLOR_WHITE, FLAG_XY_CTR, "Scale = %0.3f", pg15_scale);
 
     if (pg15_motioning) {
-        sdlx_render_point(pg15_motion_begin_x, pg15_motion_begin_y, COLOR_RED, MAX_POINT_SIZE);
+        if (pg15_motion_begin_x != -1 && pg15_motion_begin_y != -1) {
+            sdlx_render_point(pg15_motion_begin_x, pg15_motion_begin_y, COLOR_RED, MAX_POINT_SIZE);
+        }
+    } else {
+        if (pg15_motion_end_x != -1 && pg15_motion_end_y != -1) {
+            sdlx_render_point(pg15_motion_end_x, pg15_motion_end_y, COLOR_BLUE, MAX_POINT_SIZE);
+        }
     }
 
     sdlx_register_event(NULL, EVID_PINCH);
@@ -1895,12 +1904,14 @@ static void page_15_process_event(sdlx_event_t *ev)
         pg15_motioning = true;
         pg15_motion_begin_x = ev->u.motion_begin.x;
         pg15_motion_begin_y = ev->u.motion_begin.y;
+        pg15_motion_end_x = -1;
+        pg15_motion_end_y = -1;
         break;
     case EVID_MOTION_END:
         //sdlx_show_toast("MOTION_END");
         pg15_motioning = false;
-        pg15_motion_begin_x = 0;
-        pg15_motion_begin_y = 0;
+        pg15_motion_end_x = ev->u.motion_end.x;
+        pg15_motion_end_y = ev->u.motion_end.y;
         break;
     case EVID_MOTION:
         //printf("I %s: MOTION xy=%0.0f %0.0f  xyrel=%0.0f %0.0f\n", 

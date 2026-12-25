@@ -932,6 +932,10 @@ typedef struct { \n\
             double yrel; \n\
         } motion; \n\
         struct { \n\
+            double x; \n\
+            double y; \n\
+        } motion_end; \n\
+        struct { \n\
             double span_x; \n\
             double span_y; \n\
             double focus_x; \n\

@@ -331,6 +331,7 @@ static void settings(void);
 static void processing(void)
 {
     sdlx_event_t event;
+    double motion_begin_x=0, motion_begin_y=0;
 
     while (true) {
         // clear the display, and set the font to default
@@ -339,6 +340,9 @@ static void processing(void)
 
         // display menu, and register for events
         display_menu();
+
+        // register for MOTION events
+        sdlx_register_event(NULL, EVID_MOTION);
 
         // register for screen bottom control events
         if (LAST_PAGE > 0) {
@@ -381,6 +385,17 @@ static void processing(void)
             INFO("end program on Linux\n");
             return;
 #endif
+        } else if (event.event_id == EVID_MOTION_BEGIN) {
+            motion_begin_x = event.u.motion_begin.x;
+            motion_begin_y = event.u.motion_begin.y;
+        } else if (event.event_id == EVID_MOTION_END) {
+            double motion_end_x = event.u.motion_end.x;
+            double motion_end_y = event.u.motion_end.y;
+            if (motion_end_x - motion_begin_x > 150) {
+                if (--page < 0) page = LAST_PAGE;
+            } else if (motion_end_x - motion_begin_x < -150) {
+                if (++page > LAST_PAGE) page = 0;
+            }
         } else if (event.event_id == EVID_PAGE_DECREMENT) {
             if (--page < 0) {
                 page = LAST_PAGE;

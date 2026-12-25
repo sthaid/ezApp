@@ -322,6 +322,8 @@ static void process_sdlx_event(SDL_Event *ev, sdlx_event_t *event)
 
         if (motioning && ev->type == SDL_EVENT_MOUSE_BUTTON_UP) {
             event->event_id = EVID_MOTION_END;
+            event->u.motion_end.x = ev->button.x / scale_events_x;
+            event->u.motion_end.y = ev->button.y / scale_events_y;
             set_pending_event = true;
             motioning = false;
         }

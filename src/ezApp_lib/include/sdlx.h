@@ -581,6 +581,9 @@ typedef struct {
             double x, y, xrel, yrel;
         } motion;
         struct {
+            double x, y;
+        } motion_end;
+        struct {
             double span_x, span_y, focus_x, focus_y;
         } pinch_begin;
         struct {
