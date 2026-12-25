@@ -10,8 +10,6 @@
 #include "apps/ColrOrgn/common.h"
 #include "lib/lib.h"
 
-xxx bars ?
-
 //
 // defines
 //
@@ -226,7 +224,7 @@ void color_organ_display_bars(float *fft)
         h = coh * filtered_vol[band];
         x = band * w;
         y = coh - h;
-        if (orientation == LANDSCAPE) {
+        if (orientation == LANDSCAPE || orientation == LANDSCAPE_X) {
             x += (sdlx_win_width - COW_L) / 2;
         }
 

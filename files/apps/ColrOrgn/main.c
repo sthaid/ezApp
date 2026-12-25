@@ -109,7 +109,6 @@ int main(int argc, char **argv)
             playing_file[0] = '\0';
         }
 
-xxx bars in wrong place
         // get device orientation
         if (test_force_landscape) {
             orientation = LANDSCAPE;
@@ -372,7 +371,7 @@ void register_events(void)
             } else if (state == STATE_PLAYING_FILE_PAUSED) {
                 reg_event_str(x_controls+5*sdlx_char_width_dflt, y_controls, COLOR_LIGHT_BLUE, "CONT", EVID_CONT);
             }
-        } else {  // LANDSCAPE
+        } else if (orientation == LANDSCAPE || orientation == LANDSCAPE_X) {
             x_controls = sdlx_win_width - 8*sdlx_char_width_dflt;
             y_controls = LINE_SPACING;
 
@@ -426,9 +425,9 @@ void register_events(void)
         }
 
         // disable file list scrolling if too few files
-xxx
         if ((orientation == PORTRAIT && max_files <= 5) ||
-            (orientation == LANDSCAPE && max_files <= 5))
+            (orientation == LANDSCAPE && max_files <= 5) ||
+            (orientation == LANDSCAPE_X && max_files <= 5))
         {
             y_files_list = y_files_list_top;
         }

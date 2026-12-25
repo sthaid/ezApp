@@ -474,11 +474,16 @@ static void process_sdlx_event(SDL_Event *ev, sdlx_event_t *event)
                 event->u.pinch_begin.span_y = x->span_y / scale_events_y;
                 event->u.pinch_begin.focus_x = x->focus_x / scale_events_x;
                 event->u.pinch_begin.focus_y = x->focus_y / scale_events_y;
-            } else {
+            } else if (orientation == LANDSCAPE) {
                 event->u.pinch_begin.span_x = x->span_y / scale_events_y;
                 event->u.pinch_begin.span_y = x->span_x / scale_events_x;
                 event->u.pinch_begin.focus_x = x->focus_y / scale_events_y;
                 event->u.pinch_begin.focus_y = logical_win_height - x->focus_x / scale_events_x;
+            } else {   // LANDSCAPE_X
+                event->u.pinch_begin.span_x = x->span_y / scale_events_y;
+                event->u.pinch_begin.span_y = x->span_x / scale_events_x;
+                event->u.pinch_begin.focus_x = logical_win_width - x->focus_y / scale_events_y;
+                event->u.pinch_begin.focus_y = x->focus_x / scale_events_x;
             }
         }
         break; }
@@ -515,12 +520,18 @@ static void process_sdlx_event(SDL_Event *ev, sdlx_event_t *event)
             event->u.pinch.span_y = x->span_y / scale_events_y;
             event->u.pinch.focus_x = x->focus_x / scale_events_x;
             event->u.pinch.focus_y = x->focus_y / scale_events_y;
-        } else {
+        } else if (orientation == LANDSCAPE) {
             event->u.pinch.scale = x->scale;
             event->u.pinch.span_x = x->span_y / scale_events_y;
             event->u.pinch.span_y = x->span_x / scale_events_x;
             event->u.pinch.focus_x = x->focus_y / scale_events_y;
             event->u.pinch.focus_y = logical_win_height - x->focus_x / scale_events_x;
+        } else {   // LANDSCAPE_X
+            event->u.pinch.scale = x->scale;
+            event->u.pinch.span_x = x->span_y / scale_events_y;
+            event->u.pinch.span_y = x->span_x / scale_events_x;
+            event->u.pinch.focus_x = logical_win_width - x->focus_y / scale_events_y;
+            event->u.pinch.focus_y = x->focus_x / scale_events_x;
         }
         break; }
 #else
