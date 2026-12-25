@@ -418,11 +418,7 @@ void show_photo(int idx)
             case EVID_RESET_PAN_AND_ZOOM:
                 xc = jpeg_w / 2;
                 yc = jpeg_h / 2;
-                if (scale == 1 && jpeg_w > jpeg_h) {
-                    scale = ZOOM_SCALE;
-                } else {
-                    scale = 1;
-                }
+                scale = 1;
                 break;
             case EVID_NEXT:
                 for (i = 0; i < max_photos; i++) {
