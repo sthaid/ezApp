@@ -362,6 +362,8 @@ void add_entry_to_loc_hist2(double latitude, double longitude, double distance_m
         lh2d->month   = month;
         lh2d->day     = day;
         lh2d->max_loc = 0;
+
+        // xxx sync file here
     }
 
     // add new entry to the last_day data
