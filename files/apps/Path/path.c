@@ -268,7 +268,7 @@ void display(void)
 
     while (!end_program) {
         //print_time_since_last_call();
-        err_str = "";  // xxx comment
+        err_str = NULL;  // xxx comment
 
         // -----------------------------------------
         // if day has advanced then end program
@@ -449,9 +449,11 @@ void display(void)
         sdlx_register_event(loc, EVID_CLR_TARGET);
 
         // xxx.xxx: err_str
-        sdlx_render_printf_ex(0, MAP_YB+ROW2Y(5), 
-                              FONT_NORMAL, COLOR_RED, FLAG_NONE,
-                              "ERR: %s", err_str);
+        if (err_str) {
+            sdlx_render_printf_ex(0, MAP_YB+ROW2Y(5), 
+                                  FONT_NORMAL, COLOR_RED, FLAG_NONE,
+                                  "ERR: %s", err_str);
+        }
 
         // --------------------------
         // register additional events
