@@ -280,7 +280,8 @@ public class ezApp_utils {
         double accuracyM   = location.hasAccuracy() ? location.getAccuracy() : INVALID_NUMBER;
         double speedMph    = location.hasSpeed() ? (location.getSpeed() * MPS_TO_MPH) : INVALID_NUMBER;
         double bearingDeg  = location.hasBearing() ? location.getBearing() : INVALID_NUMBER;
-        long timeUs        = location.getTime() * 1000L;
+        long rawTimeMs     = location.getTime();
+        long timeUs        = (rawTimeMs > 0) ? (rawTimeMs * 1000L) : INVALID_NUMBER;
 
         if (location.hasAltitude()) {
             // On API 34+, convert WGS84 altitude to Mean Sea Level (MSL)

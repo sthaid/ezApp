@@ -112,7 +112,7 @@ int main(int argc, char **argv)
             }
 
             // get fix time string
-            fix_time = (loc.time_us > 0) ? (time_t)(loc.time_us / 1000000) : time_now;
+            fix_time = (loc.time_us != INVALID_NUMBER) ? (time_t)(loc.time_us / 1000000) : time_now;
             tm = localtime(&fix_time);
             strftime(time_str, sizeof(time_str), "%b %d %H:%M %Z", tm);
 

@@ -51,7 +51,7 @@ static util_location_t loc_data              = {
     INVALID_NUMBER, // accuracy_m
     INVALID_NUMBER, // speed_mph
     INVALID_NUMBER, // bearing_deg
-    0,              // time_us
+    INVALID_NUMBER, // time_us
 };
 
 // JNI callback invoked from ezApp_utils.java whenever a location update arrives
@@ -68,7 +68,10 @@ Java_org_libsdl_app_SDLActivity_nativeOnLocationUpdate(
 
     pthread_mutex_lock(&loc_mutex);
     // Ignore older fixes (e.g. if getLastLocation completes after a fresher fix)
-    if (!loc_valid || (long)time_us >= loc_data.time_us) {
+    if (!loc_valid ||
+        loc_data.time_us == INVALID_NUMBER ||
+        (time_us != INVALID_NUMBER && (long)time_us >= loc_data.time_us))
+    {
         loc_data.latitude     = latitude;
         loc_data.longitude    = longitude;
         loc_data.altitude_ft  = altitude_ft;
@@ -102,7 +105,7 @@ void util_android_utils_destroy(void)
     loc_data.accuracy_m   = INVALID_NUMBER;
     loc_data.speed_mph    = INVALID_NUMBER;
     loc_data.bearing_deg  = INVALID_NUMBER;
-    loc_data.time_us      = 0;
+    loc_data.time_us      = INVALID_NUMBER;
     pthread_mutex_unlock(&loc_mutex);
 }
 

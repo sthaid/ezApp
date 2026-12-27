@@ -220,7 +220,7 @@ typedef struct {
     double accuracy_m;      // horizontal accuracy in meters, or INVALID_NUMBER
     double speed_mph;       // ground speed in mph, or INVALID_NUMBER
     double bearing_deg;     // degrees east of true north [0,360), or INVALID_NUMBER
-    long   time_us;         // Unix epoch microseconds of fix, or 0 / INVALID_NUMBER
+    long   time_us;         // Unix epoch microseconds of fix, or INVALID_NUMBER
 } util_location_t;
 
 int util_get_location(util_location_t *loc);

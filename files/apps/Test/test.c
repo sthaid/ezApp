@@ -1429,7 +1429,7 @@ static void page_10_draw(void)
     sdlx_render_printf(0, ROW2Y(row++), "Acc  = %s m", num2str(loc.accuracy_m,"%.1f",s));
     sdlx_render_printf(0, ROW2Y(row++), "Spd  = %s mph", num2str(loc.speed_mph,"%.1f",s));
     sdlx_render_printf(0, ROW2Y(row++), "Brg  = %s deg", num2str(loc.bearing_deg,"%.1f",s));
-    if (loc.time_us > 0) {
+    if (loc.time_us != INVALID_NUMBER) {
         util_time2str(date_str, loc.time_us, true, false, false, false);
         util_time2str(time_str, loc.time_us, false, true, true, false);
     } else {

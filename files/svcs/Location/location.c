@@ -116,7 +116,7 @@ void periodic_processing(void)
     double          timestamp_sec, distance_meters;
     bool            is_outlier;
 
-    static long     last_time_us;
+    static long     last_time_us = INVALID_NUMBER;
 
 #if 0
     // print interval since last call
@@ -139,13 +139,13 @@ void periodic_processing(void)
     }
 
     // skip duplicate/stale fix if timestamp has not changed
-    if (loc.time_us != 0 && loc.time_us == last_time_us) {
+    if (loc.time_us != INVALID_NUMBER && loc.time_us == last_time_us) {
         return;
     }
     last_time_us = loc.time_us;
 
     // filter outliers using actual fix timestamp
-    timestamp_sec = (loc.time_us != 0) ? (loc.time_us / 1000000.0) : (util_microsec_timer() / 1000000.0);
+    timestamp_sec = (loc.time_us != INVALID_NUMBER) ? (loc.time_us / 1000000.0) : (util_microsec_timer() / 1000000.0);
     is_outlier = filter_fused_location(loc.latitude, loc.longitude, timestamp_sec, &distance_meters);
     if (is_outlier) {
         printf("E %s: discarding outlier %0.3f %0.3f\n", progname, loc.latitude, loc.longitude);
