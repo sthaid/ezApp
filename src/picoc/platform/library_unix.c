@@ -978,12 +978,13 @@ void Util_time2str (struct ParseState *Parser, struct Value *ReturnValue,
 {
     char *str          = Param[0]->Val->Pointer;
     long  us           = Param[1]->Val->LongInteger;
-    int   gmt          = Param[2]->Val->Integer;
-    int   display_ms   = Param[3]->Val->Integer;
-    int   display_date = Param[4]->Val->Integer;
+    int   display_date = Param[2]->Val->Integer;
+    int   display_time = Param[3]->Val->Integer;
+    int   display_ms   = Param[4]->Val->Integer;
+    int   gmt          = Param[5]->Val->Integer;
     char *s;
 
-    s = util_time2str(str, us, gmt, display_ms, display_date);
+    s = util_time2str(str, us, display_date, display_time, display_ms, gmt);
     ReturnValue->Val->Pointer = s;
 }
 
@@ -1541,7 +1542,7 @@ struct LibraryFunction UtilsFunctions[] = {
     // time
     { Util_microsec_timer,   "long util_microsec_timer(void);" },
     { Util_get_real_time_microsec, "long util_get_real_time_microsec(void);" },
-    { Util_time2str,         "char *util_time2str(char * str, long us, bool gmt, bool display_ms, bool display_date);" },
+    { Util_time2str,         "char *util_time2str(char *str, long us, int display_date, int display_time, int display_ms, int gmt);" },
     // file utils     
     { Util_write_file,       "int util_write_file(char *dir, char *fn, void *data, int len);" },
     { Util_read_file,        "void *util_read_file(char *dir, char *fn, int *len);" },

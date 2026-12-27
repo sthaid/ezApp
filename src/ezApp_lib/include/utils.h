@@ -19,9 +19,9 @@ long util_get_real_time_microsec(void);
 
 // Converts real time in microsecs to time str, 
 // str arg should have size MAX_TIME_STR or larger.
-// For example, when gmt, display_ms, and display_date are all true:
+// For example, when display_date, display_time, display_ms, and gmt are all true:
 // "07/24/26 12:15:39.173 GMT"
-char *util_time2str(char *str, long us, int gmt, int display_ms, int display_date);
+char *util_time2str(char *str, long us, int display_date, int display_time, int display_ms, int gmt);
 
 // --------------------
 // FILE UTILS

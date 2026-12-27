@@ -27,7 +27,7 @@ long util_get_real_time_microsec(void)
     return ((long)ts.tv_sec * 1000000) + ((long)ts.tv_nsec / 1000);
 }
 
-char *util_time2str(char * str, long us, int gmt, int display_ms, int display_date)
+char *util_time2str(char * str, long us, int display_date, int display_time, int display_ms, int gmt)
 {
     struct tm tm;
     time_t secs;
@@ -48,13 +48,15 @@ char *util_time2str(char * str, long us, int gmt, int display_ms, int display_da
         s += cnt;
     }
 
-    cnt = sprintf(s, "%02d:%02d:%02d",
-                     tm.tm_hour, tm.tm_min, tm.tm_sec);
-    s += cnt;
-
-    if (display_ms) {
-        cnt = sprintf(s, ".%03d", (int)((us % 1000000) / 1000));
+    if (display_time) {
+        cnt = sprintf(s, "%02d:%02d:%02d",
+                         tm.tm_hour, tm.tm_min, tm.tm_sec);
         s += cnt;
+
+        if (display_ms) {
+            cnt = sprintf(s, ".%03d", (int)((us % 1000000) / 1000));
+            s += cnt;
+        }
     }
 
     if (gmt) {

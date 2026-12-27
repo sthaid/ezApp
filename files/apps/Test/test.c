@@ -383,15 +383,15 @@ static void page_0_draw(void)
     // draw rect around sdlx_win perimeter
     sdlx_render_rect(0, 0, sdlx_win_width, sdlx_win_height, 3, COLOR_BLUE);
 
-    // print the time, hh:mm:ss
+    // print the local time acquired by call to localtime
     time(&t);
     tm = localtime(&t);
     sprintf(str, "%02d:%02d:%02d", tm->tm_hour, tm->tm_min, tm->tm_sec);
     sdlx_render_printf_ex(sdlx_win_width/2, ROW2Y(5), FONT_NORMAL, COLOR_WHITE, FLAG_X_CTR, "%s", str);
 
-    // print the time in microsecs
+    // print the local time acquired by call to util_get_real_time_microsecs
     usecs = util_get_real_time_microsec();
-    util_time2str(str, usecs, false, true, false);
+    util_time2str(str, usecs, false, true, true, false);
     sdlx_render_printf_ex(sdlx_win_width/2, ROW2Y(7), FONT_NORMAL, COLOR_WHITE, FLAG_X_CTR, "%s", str);
 
     // print microsecs since this page is first viewed, and
@@ -1417,6 +1417,7 @@ static void page_10_draw(void)
     util_location_t loc;
     int             row=3;
     char            s[50];
+    char            date_str[MAX_TIME_STR];
     char            time_str[MAX_TIME_STR];
 
     util_get_location(&loc);
@@ -1429,10 +1430,13 @@ static void page_10_draw(void)
     sdlx_render_printf(0, ROW2Y(row++), "Spd  = %s mph", num2str(loc.speed_mph,"%.1f",s));
     sdlx_render_printf(0, ROW2Y(row++), "Brg  = %s deg", num2str(loc.bearing_deg,"%.1f",s));
     if (loc.time_us > 0) {
-        util_time2str(time_str, loc.time_us, false, false, true);
+        util_time2str(date_str, loc.time_us, true, false, false, false);
+        util_time2str(time_str, loc.time_us, false, true, true, false);
     } else {
+        strcpy(date_str, "invld");
         strcpy(time_str, "invld");
     }
+    sdlx_render_printf(0, ROW2Y(row++), "Date = %s", date_str);
     sdlx_render_printf(0, ROW2Y(row++), "Time = %s", time_str);
 }
 
