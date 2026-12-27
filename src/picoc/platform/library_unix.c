@@ -1372,16 +1372,13 @@ void Util_rms_float(struct ParseState *Parser, struct Value *ReturnValue,
 // utils java methods
 //
 
-// get location: latitude, longitude, and altitude & alt_is_wgs84
+// get location: latitude, longitude, altitude, accuracy, speed, bearing, and timestamp
 void Util_get_location(struct ParseState *Parser, struct Value *ReturnValue,
         struct Value **Param, int NumArgs)
 {
-    double *lat          = (double*)Param[0]->Val->Pointer;
-    double *lng          = (double*)Param[1]->Val->Pointer;
-    double *alt_ft       = (double*)Param[2]->Val->Pointer;
-    bool   *alt_is_wgs84 = (bool*)Param[3]->Val->Pointer;
+    util_location_t *loc = (util_location_t *)Param[0]->Val->Pointer;
 
-    util_get_location(lat, lng, alt_ft, alt_is_wgs84);
+    ReturnValue->Val->Integer = util_get_location(loc);
 }
 
 // text to speech
@@ -1585,7 +1582,7 @@ struct LibraryFunction UtilsFunctions[] = {
     // misc
     { Util_double_to_str,       "char *util_double_to_str(double value, int width, int precision, char *str, int sizeof_str);" },
     // call java: location
-    { Util_get_location,        "void util_get_location(double *latitude, double *longitude, double *altitude_ft, bool *alt_is_wgs84);" },
+    { Util_get_location,        "int util_get_location(util_location_t *loc);" },
     // call java: text to speech
     { Util_text_to_speech,      "void util_text_to_speech(char *text);" },
     { Util_text_to_speech_stop, "void util_text_to_speech_stop(void);" },
@@ -1634,6 +1631,17 @@ typedef struct { \n\
     float r; \n\
     float i; \n\
 } complex_t; \n\
+/* location */ \n\
+typedef struct { \n\
+    double latitude; \n\
+    double longitude; \n\
+    double altitude_ft; \n\
+    bool   alt_is_wgs84; \n\
+    double accuracy_m; \n\
+    double speed_mph; \n\
+    double bearing_deg; \n\
+    long   time_us; \n\
+} util_location_t; \n\
 ";
 
 // ---------------------------------------------------------------------

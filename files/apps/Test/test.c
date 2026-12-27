@@ -1414,17 +1414,26 @@ static char *num2str(double num, char *fmt, char *s);
 
 static void page_10_draw(void)
 {
-    double lat, lng, alt;
-    bool   alt_is_wgs84;
-    int    row=3;
-    char   s[50];
+    util_location_t loc;
+    int             row=3;
+    char            s[50];
+    char            time_str[MAX_TIME_STR];
 
-    util_get_location(&lat, &lng, &alt, &alt_is_wgs84);
+    util_get_location(&loc);
 
-    sdlx_render_printf(0, ROW2Y(row++), "Lat  = %s", num2str(lat,"%.4f",s));
-    sdlx_render_printf(0, ROW2Y(row++), "Long = %s", num2str(lng,"%.4f",s));
+    sdlx_render_printf(0, ROW2Y(row++), "Lat  = %s", num2str(loc.latitude,"%.4f",s));
+    sdlx_render_printf(0, ROW2Y(row++), "Long = %s", num2str(loc.longitude,"%.4f",s));
     sdlx_render_printf(0, ROW2Y(row++), "Alt  = %s ft %s",
-                       num2str(alt,"%0.0f",s), alt_is_wgs84 ? "WGS84" : "MSL");
+                       num2str(loc.altitude_ft,"%0.0f",s), loc.alt_is_wgs84 ? "WGS84" : "MSL");
+    sdlx_render_printf(0, ROW2Y(row++), "Acc  = %s m", num2str(loc.accuracy_m,"%.1f",s));
+    sdlx_render_printf(0, ROW2Y(row++), "Spd  = %s mph", num2str(loc.speed_mph,"%.1f",s));
+    sdlx_render_printf(0, ROW2Y(row++), "Brg  = %s deg", num2str(loc.bearing_deg,"%.1f",s));
+    if (loc.time_us > 0) {
+        util_time2str(time_str, loc.time_us, false, false, true);
+    } else {
+        strcpy(time_str, "invld");
+    }
+    sdlx_render_printf(0, ROW2Y(row++), "Time = %s", time_str);
 }
 
 static char *num2str(double num, char *fmt, char *s)

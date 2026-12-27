@@ -138,23 +138,22 @@ void cleanup(void)
 
 void draw_display(void)
 {
-    double       altitude_ft;
-    bool         alt_is_wgs84;
-    double       alt_ft[24];
-    sdlx_color_t colors[24], color;
+    util_location_t loc;
+    double          alt_ft[24];
+    sdlx_color_t    colors[24], color;
 
     // display current altitude
-    util_get_location(NULL, NULL, &altitude_ft, &alt_is_wgs84);
+    util_get_location(&loc);
     sdlx_render_printf_ex(sdlx_win_width/2, ROW2Y(1), FONT_NORMAL, COLOR_WHITE, FLAG_X_CTR,
                            "Current");
-    if (altitude_ft == INVALID_NUMBER) {
+    if (loc.altitude_ft == INVALID_NUMBER) {
         sdlx_render_printf_ex(sdlx_win_width/2, ROW2Y(2), FONT_NORMAL, COLOR_WHITE, FLAG_X_CTR,
                                "Alt = Unavailable");
     } else {
         sdlx_render_printf_ex(sdlx_win_width/2, ROW2Y(2), FONT_NORMAL, COLOR_WHITE, FLAG_X_CTR,
                                "Alt = %0.0f ft %s",
-                               altitude_ft,
-                               alt_is_wgs84 ? "WGS84" : "MSL");
+                               loc.altitude_ft,
+                               loc.alt_is_wgs84 ? "WGS84" : "MSL");
     }
 
     // display horizontal bar to divide the current altitude display section from the graph section

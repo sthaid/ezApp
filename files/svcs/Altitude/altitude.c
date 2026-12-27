@@ -140,13 +140,12 @@ void process_req(svc_req_t *req)
 
 void periodic_processing(void)
 {
-    double        altitude_ft;
-    bool          alt_is_wgs84;
-    int           year, month, day, hour;
-    time_t        t_now;
-    struct tm     tm;
+    util_location_t loc;
+    int             year, month, day, hour;
+    time_t          t_now;
+    struct tm       tm;
 
-    static bool   wgs84_warning_printed;
+    static bool     wgs84_warning_printed;
 
     // get current time
     t_now = time(NULL);
@@ -160,17 +159,17 @@ void periodic_processing(void)
     t_last_call = t_now;
 #endif
 
-    // get the current altitude;
-    util_get_location(NULL, NULL, &altitude_ft, &alt_is_wgs84);
+    // get the current altitude
+    util_get_location(&loc);
 
     // if no data then return
-    if (altitude_ft == INVALID_NUMBER) {
+    if (loc.altitude_ft == INVALID_NUMBER) {
         printf("E %s: failed to get altitude_ft\n", progname);
         return;
     }
 
     // if altitude is wgs84 then print warning once
-    if (alt_is_wgs84 && !wgs84_warning_printed) {
+    if (loc.alt_is_wgs84 && !wgs84_warning_printed) {
         printf("E %s: WARNING altitude is WGS84\n", progname);
         wgs84_warning_printed = true;
     }
@@ -181,8 +180,8 @@ void periodic_processing(void)
     month = tm.tm_mon;       // 0 - 11
     day   = tm.tm_mday - 1;  // 0 - 30
     hour  = tm.tm_hour;      // 0 - 23 
-    if (altitude_ft > altitude_file->altitude_ft[year][month][day][hour]) {
-        altitude_file->altitude_ft[year][month][day][hour] = altitude_ft;
+    if (loc.altitude_ft > altitude_file->altitude_ft[year][month][day][hour]) {
+        altitude_file->altitude_ft[year][month][day][hour] = loc.altitude_ft;
         util_sync_file(&altitude_file->altitude_ft[year][month][day][hour], sizeof(int));
     }
 

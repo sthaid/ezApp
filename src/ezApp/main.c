@@ -52,6 +52,8 @@ typedef struct {
     double record_gain;
     double record_silence;
     bool   event_box_enable;
+    int    loc_interval_sec;
+    int    loc_priority;
 } params_t;
 
 typedef struct {
@@ -154,13 +156,6 @@ static int init(void)
     GET_PERMISSION("RECORD_AUDIO", perm_granted.record_audio);
     GET_PERMISSION("CAMERA", perm_granted.camera);
 
-    // init android utils, which provide support for:
-    // - text to speech
-    // - location
-    // - flashlight
-    // this is noop when running on Linux
-    util_android_utils_init();
-
     // get params, if they don't exist, set to default value
     params.devel_mode = util_get_numeric_param(".", "devel_mode", false);
     params.devel_port = util_get_numeric_param(".", "devel_port", DEFAULT_DEVEL_PORT);
@@ -170,6 +165,21 @@ static int init(void)
     params.record_gain = util_get_numeric_param(".", "record_gain", DEFAULT_RECORD_GAIN);
     params.record_silence = util_get_numeric_param(".", "record_silence", DEFAULT_RECORD_SILENCE);
     params.event_box_enable = util_get_numeric_param(".", "event_box_enable", false);
+    params.loc_interval_sec = (int)util_get_numeric_param(".", "loc_interval_sec", DEFAULT_LOC_INTERVAL_SEC);
+    params.loc_priority = (int)util_get_numeric_param(".", "loc_priority", DEFAULT_LOC_PRIORITY);
+    if (params.loc_interval_sec < 1 || params.loc_interval_sec > 3600) {
+        params.loc_interval_sec = DEFAULT_LOC_INTERVAL_SEC;
+    }
+    if (params.loc_priority < LOC_PRIORITY_HIGH_ACCURACY || params.loc_priority > LOC_PRIORITY_PASSIVE) {
+        params.loc_priority = DEFAULT_LOC_PRIORITY;
+    }
+
+    // init android utils, which provide support for:
+    // - text to speech
+    // - location
+    // - flashlight
+    // this is noop when running on Linux
+    util_android_utils_init(params.loc_interval_sec, params.loc_priority);
 
     // provide params to other modules, when needed
     sdlx_event_box_ctrl(params.event_box_enable);
@@ -723,6 +733,7 @@ static void sanitize_input(char *s)
 
 static void show_file(char *filename, int orientation, int fontid);
 static double get_number(char *prompt, double min, double max);
+static const char *loc_priority_str(int priority);
 
 static void settings(void)
 {
@@ -745,6 +756,8 @@ static void settings(void)
     #define EVID_RECORD_TEST          1010
     #define EVID_RESET_APPS_AND_SVCS  1011
     #define EVID_EVENT_BOX_ENABLE     1012
+    #define EVID_LOC_INTERVAL         1013
+    #define EVID_LOC_PRIORITY         1014
 
     #define GET_Y2 ({ y2 += 2*sdlx_char_height_dflt; \
                       y2 >= y_top - 1.5 * sdlx_char_height_dflt && y2 <= y_bottom; })
@@ -839,6 +852,18 @@ static void settings(void)
         if (GET_Y2) {
             loc = sdlx_render_printf(0, y2, "Event_Box = %s", params.event_box_enable ? "ENABLED" : "DISABLED");
             sdlx_register_event(loc, EVID_EVENT_BOX_ENABLE);
+        }
+
+        // display Loc_Interval
+        if (GET_Y2) {
+            loc = sdlx_render_printf(0, y2, "Loc_Intvl = %d s", params.loc_interval_sec);
+            sdlx_register_event(loc, EVID_LOC_INTERVAL);
+        }
+
+        // display Loc_Priority
+        if (GET_Y2) {
+            loc = sdlx_render_printf(0, y2, "Loc_Prio = %s", loc_priority_str(params.loc_priority));
+            sdlx_register_event(loc, EVID_LOC_PRIORITY);
         }
 
         // display Devel_Mode
@@ -1007,6 +1032,19 @@ static void settings(void)
             util_set_numeric_param(".", "event_box_enable", params.event_box_enable);
             sdlx_event_box_ctrl(params.event_box_enable);
             break; }
+        case EVID_LOC_INTERVAL: {
+            double number = get_number("Loc_Intvl (sec)", 1, 3600);
+            if (number != INVALID_NUMBER) {
+                params.loc_interval_sec = (int)nearbyint(number);
+                util_set_numeric_param(".", "loc_interval_sec", params.loc_interval_sec);
+                util_set_location_params(params.loc_interval_sec, params.loc_priority);
+            }
+            break; }
+        case EVID_LOC_PRIORITY: {
+            params.loc_priority = (params.loc_priority + 1) % 4;
+            util_set_numeric_param(".", "loc_priority", params.loc_priority);
+            util_set_location_params(params.loc_interval_sec, params.loc_priority);
+            break; }
         case EVID_MOTION:
             y += event.u.motion.yrel;
             if (y >= y_top) {
@@ -1025,6 +1063,17 @@ static void settings(void)
         if (done) {
             break;
         }
+    }
+}
+
+static const char *loc_priority_str(int priority)
+{
+    switch (priority) {
+    case LOC_PRIORITY_HIGH_ACCURACY:           return "HIGH";
+    case LOC_PRIORITY_BALANCED_POWER_ACCURACY: return "BALANCED";
+    case LOC_PRIORITY_LOW_POWER:               return "LOW";
+    case LOC_PRIORITY_PASSIVE:                 return "PASSIVE";
+    default:                                   return "UNKNOWN";
     }
 }
 

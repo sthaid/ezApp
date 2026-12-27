@@ -677,11 +677,13 @@ double get_mag_decl(void)
     double        mag_decl_degrees;
 
     // get current latitude and longitude
-    util_get_location(&latitude, &longitude, NULL, NULL);
-    if (latitude == INVALID_NUMBER || longitude == INVALID_NUMBER) {
+    util_location_t loc;
+    if (util_get_location(&loc) != 0) {
         printf("E lib: failed to get lat/long\n");
         return INVALID_NUMBER;
     }
+    latitude  = loc.latitude;
+    longitude = loc.longitude;
 
     // if valid mag_decl_degrees is available from params then use it
     // - read param_mag_decl_degrees, and check if the read succeeded

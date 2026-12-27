@@ -702,8 +702,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     };
 
     // EZAPP utils init and destroy
-    public double android_utils_init() {
-        mezApp_utils = new ezApp_utils(getContext());
+    public double android_utils_init(int loc_interval_sec, int loc_priority) {
+        mezApp_utils = new ezApp_utils(getContext(), loc_interval_sec, loc_priority);
         return 0;
     }
 
@@ -715,27 +715,18 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         return 0;
     }
 
-    // EZAPP utils get location
-    public double get_latitude() {
+    // EZAPP utils location params and native push callback
+    public double set_location_params(int loc_interval_sec, int loc_priority) {
         if (mezApp_utils == null) {
             return INVALID_NUMBER;
         }
-        return mezApp_utils.get_latitude();
+        mezApp_utils.set_location_params(loc_interval_sec, loc_priority);
+        return 0;
     }
 
-    public double get_longitude() {
-        if (mezApp_utils == null) {
-            return INVALID_NUMBER;
-        }
-        return mezApp_utils.get_longitude();
-    }
-
-    public double get_altitude() {
-        if (mezApp_utils == null) {
-            return INVALID_NUMBER;
-        }
-        return mezApp_utils.get_altitude();
-    }
+    public static native void nativeOnLocationUpdate(
+            double latitude, double longitude, double altitudeFt, boolean altIsWgs84,
+            double accuracyM, double speedMph, double bearingDeg, long timeUs);
 
     // EZAPP utils text to speech
     public double text_to_speech(String message) {

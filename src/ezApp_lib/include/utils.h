@@ -207,12 +207,23 @@ char *util_double_to_str(double value, int width, int precision, char *str, int 
 // To perform the functions, code in utils_android.cpp makes calls to NDK routines,
 // such as GetMethodID and CallDoubleMethod to access the ezApp SDL java code extensions.
 
-// Get location: latitude, longitude, and altitude.
+// Get location: latitude, longitude, altitude, accuracy, speed, bearing, and timestamp.
 // Prior to Android 14 (API level 34) Android did not support converting GPS altitude from
 // WGS84 to Mean Sea Level (MSL); in this case the less accurate WGS84 altitude is provided.
 // The returned alt_is_wgs84 flag indicates whether the altitude is WGS84 or MSL.
-void util_get_location(double *latitude_optional, double *longitude_optional, 
-                       double *altitude_ft_optional, bool *alt_is_wgs84_optional);
+// Returns 0 if valid latitude/longitude are available, -1 if unavailable.
+typedef struct {
+    double latitude;        // degrees, or INVALID_NUMBER
+    double longitude;       // degrees, or INVALID_NUMBER
+    double altitude_ft;     // feet (MSL or WGS84), or INVALID_NUMBER
+    bool   alt_is_wgs84;    // true if altitude_ft is WGS84 ellipsoid
+    double accuracy_m;      // horizontal accuracy in meters, or INVALID_NUMBER
+    double speed_mph;       // ground speed in mph, or INVALID_NUMBER
+    double bearing_deg;     // degrees east of true north [0,360), or INVALID_NUMBER
+    long   time_us;         // Unix epoch microseconds of fix, or 0 / INVALID_NUMBER
+} util_location_t;
+
+int util_get_location(util_location_t *loc);
 
 // Android text-to-speech.
 void util_text_to_speech(char *text);

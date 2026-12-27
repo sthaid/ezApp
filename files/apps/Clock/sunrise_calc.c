@@ -36,11 +36,13 @@ void sunrise_sunset_calc(char *sunrise, char *sunset, char *midday, char *daytim
     strcpy(daytime, "N/A");
 
     // get location
-    util_get_location(&latitude, &longitude, NULL, NULL);
-    if (latitude == INVALID_NUMBER || longitude == INVALID_NUMBER) {
+    util_location_t loc;
+    if (util_get_location(&loc) != 0) {
         printf("E %s: failed to get location\n", progname);
         return;
     }
+    latitude  = loc.latitude;
+    longitude = loc.longitude;
 
     // get the current utc year, month, and day
     t = time(NULL);

@@ -91,21 +91,18 @@ int main(int argc, char **argv)
             settings_changed ||
             loc_hist->count != last_loc_hist_count)
         do {
-            double latitude, longitude, altitude;
-            bool alt_is_wgs84;
+            util_location_t loc;
+            time_t fix_time;
             struct tm *tm;
             char time_str[50];
             svc_req_t *req;
             char req_data[MAX_SVC_REQ_DATA];
             char *city = NULL, *state = NULL;
 
-            // get current time string
-            tm = localtime(&time_now);
-            strftime(time_str, sizeof(time_str), "%b %d %H:%M %Z", tm);
-
-            // get current lat,long,alt
-            util_get_location(&latitude, &longitude, &altitude, &alt_is_wgs84);
-            if (latitude == INVALID_NUMBER || longitude == INVALID_NUMBER) {
+            // get current location
+            if (util_get_location(&loc) != 0) {
+                tm = localtime(&time_now);
+                strftime(time_str, sizeof(time_str), "%b %d %H:%M %Z", tm);
                 sprintf(loc_curr, "Loc Unavail\n%s\n", time_str);
 
                 time_last_get_loc_info = time_now;
@@ -114,10 +111,15 @@ int main(int argc, char **argv)
                 break;
             }
 
+            // get fix time string
+            fix_time = (loc.time_us > 0) ? (time_t)(loc.time_us / 1000000) : time_now;
+            tm = localtime(&fix_time);
+            strftime(time_str, sizeof(time_str), "%b %d %H:%M %Z", tm);
+
             // get nearest city to current lat,long
             memset(req_data, 0, sizeof(req_data));
-            *(double*)(&req_data[0]) = latitude;
-            *(double*)(&req_data[8]) = longitude;
+            *(double*)(&req_data[0]) = loc.latitude;
+            *(double*)(&req_data[8]) = loc.longitude;
             req = svc_req_init(SVC_LOCATION_REQ_GET_LOC_INFO, req_data, sizeof(req_data));
             rc = svc_make_req("Location", req, 5);
             if (rc == 0) {
@@ -145,10 +147,10 @@ int main(int argc, char **argv)
                 p += snprintf(p, sizeof(loc_curr), "%s\n", state);
             }
             p += sprintf(p, "%s\n", time_str);
-            p += sprintf(p, "%0.4f %0.4f\n", latitude, longitude);
-            if (altitude != INVALID_NUMBER) {
+            p += sprintf(p, "%0.4f %0.4f\n", loc.latitude, loc.longitude);
+            if (loc.altitude_ft != INVALID_NUMBER) {
                 p += sprintf(p, "GPS Height %0.0f ft %s\n", 
-                             altitude, alt_is_wgs84 ? "WGS84" : "");
+                             loc.altitude_ft, loc.alt_is_wgs84 ? "WGS84" : "");
             }
 
             // reset vars that triggered this code to run

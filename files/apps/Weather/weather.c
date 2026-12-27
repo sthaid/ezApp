@@ -291,11 +291,13 @@ char *download_and_parse_forecast(void)
         util_delete_file(data_dir, "hourly.json");
 
         // get lat/long
-        util_get_location(&latitude, &longitude, NULL, NULL);
-        if (latitude == INVALID_NUMBER || longitude == INVALID_NUMBER) {
+        util_location_t loc;
+        if (util_get_location(&loc) != 0) {
             printf("E %s: failed to get lat/long\n", progname);
             return "Get Loc Failure";
         }
+        latitude  = loc.latitude;
+        longitude = loc.longitude;
         printf("I %s: long/lat = %0.4f %0.4f\n", progname, latitude, longitude);
 
         // get forecast information, save to info.json

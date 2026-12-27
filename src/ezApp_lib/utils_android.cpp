@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 #include <jni.h>
+#include <pthread.h>
 #include <unistd.h>
 
 #include <sdlx.h>
@@ -23,94 +24,139 @@
 //   which is an approximation of the Earth's surface. This value is
 //   not the same as height above mean sea level and may require a correction"
 
-// JNI based mehtod signatures:
+// JNI based method signatures:
 // References:
 //  https://udaniweeraratne.wordpress.com/2016/07/10/how-to-generate-jni-based-method-signature/
 //
-// goolge search "what are the args to GetMethodID" ...
-//   Example of a method signature:
+// Example method signatures:
 //   - (I)V: A method that takes an int as a parameter and returns void.
+//   - (II)D: A method that takes two ints and returns a double.
 //   - (Ljava/lang/String;)I: A method that takes a String object as a parameter and returns an int.
-//   - (Ljava/lang/String;I)V: A method that takes a String and an int as parameters and returns void.
 
-// prototype of common routine to call java method
+// prototype of common routines to call java methods
 static double call_java1(const char *method_name);
+static double call_java_ii(const char *method_name, int arg1, int arg2);
 static double call_java2(const char *method_name, char *str);
 static double call_java3(const char *method_name, float *array, int num_array_elements);
 
-// android utils init & destroy
-void util_android_utils_init(void)
+// cached location pushed from Java via nativeOnLocationUpdate
+static pthread_mutex_t loc_mutex             = PTHREAD_MUTEX_INITIALIZER;
+static bool            loc_valid             = false;
+static bool            loc_startup_wait_done = false;
+static util_location_t loc_data              = {
+    INVALID_NUMBER, // latitude
+    INVALID_NUMBER, // longitude
+    INVALID_NUMBER, // altitude_ft
+    false,          // alt_is_wgs84
+    INVALID_NUMBER, // accuracy_m
+    INVALID_NUMBER, // speed_mph
+    INVALID_NUMBER, // bearing_deg
+    0,              // time_us
+};
+
+// JNI callback invoked from ezApp_utils.java whenever a location update arrives
+extern "C" JNIEXPORT void JNICALL
+Java_org_libsdl_app_SDLActivity_nativeOnLocationUpdate(
+    JNIEnv *env, jclass clazz,
+    jdouble latitude, jdouble longitude,
+    jdouble altitude_ft, jboolean alt_is_wgs84,
+    jdouble accuracy_m, jdouble speed_mph,
+    jdouble bearing_deg, jlong time_us)
 {
-    call_java1("android_utils_init");
+    (void)env;
+    (void)clazz;
+
+    pthread_mutex_lock(&loc_mutex);
+    // Ignore older fixes (e.g. if getLastLocation completes after a fresher fix)
+    if (!loc_valid || (long)time_us >= loc_data.time_us) {
+        loc_data.latitude     = latitude;
+        loc_data.longitude    = longitude;
+        loc_data.altitude_ft  = altitude_ft;
+        loc_data.alt_is_wgs84 = (alt_is_wgs84 != JNI_FALSE);
+        loc_data.accuracy_m   = accuracy_m;
+        loc_data.speed_mph    = speed_mph;
+        loc_data.bearing_deg  = bearing_deg;
+        loc_data.time_us      = (long)time_us;
+        loc_valid             = (latitude != INVALID_NUMBER && longitude != INVALID_NUMBER);
+    }
+    pthread_mutex_unlock(&loc_mutex);
+}
+
+// android utils init, destroy & location params
+void util_android_utils_init(int loc_interval_sec, int loc_priority)
+{
+    call_java_ii("android_utils_init", loc_interval_sec, loc_priority);
 }
 
 void util_android_utils_destroy(void)
 {
     call_java1("android_utils_destroy");
+
+    pthread_mutex_lock(&loc_mutex);
+    loc_valid             = false;
+    loc_startup_wait_done = false;
+    loc_data.latitude     = INVALID_NUMBER;
+    loc_data.longitude    = INVALID_NUMBER;
+    loc_data.altitude_ft  = INVALID_NUMBER;
+    loc_data.alt_is_wgs84 = false;
+    loc_data.accuracy_m   = INVALID_NUMBER;
+    loc_data.speed_mph    = INVALID_NUMBER;
+    loc_data.bearing_deg  = INVALID_NUMBER;
+    loc_data.time_us      = 0;
+    pthread_mutex_unlock(&loc_mutex);
+}
+
+void util_set_location_params(int loc_interval_sec, int loc_priority)
+{
+    call_java_ii("set_location_params", loc_interval_sec, loc_priority);
 }
 
 // notes:
-// - if returned alt_is_wgs84 is false then returned altitude is feet above mean sea leval
-// - if returned alt_is_wgs84 is true then returned altitude is feet abve the WGS84 ellepsiod
-void util_get_location(double *latitude, double *longitude, double *altitude_ft, bool *alt_is_wgs84) 
+// - if returned alt_is_wgs84 is false then returned altitude_ft is feet above mean sea level
+// - if returned alt_is_wgs84 is true then returned altitude_ft is feet above the WGS84 ellipsoid
+// - returns 0 if valid latitude/longitude are available, -1 if unavailable
+int util_get_location(util_location_t *loc)
 {
-    int         ms = 0;
-    bool        failed, retries_allowed;
-    static bool first_call = true;
+    int  ms = 0;
+    bool valid;
+    bool do_retry;
 
-    // retries are allowd only on the first call
-    retries_allowed = first_call;
-    first_call = false;
+    if (loc == NULL) {
+        return -1;
+    }
 
-    // loop, allowing retries on the first call
-    while (true) {
-        // call android java code to get lat/long/alt
-        failed = false;
-        if (latitude) {
-            *latitude = call_java1("get_latitude");
-            if (*latitude == INVALID_NUMBER) failed = true;
-        }
-        if (longitude) {
-            *longitude = call_java1("get_longitude");
-            if (*longitude == INVALID_NUMBER) failed = true;
-        }
-        if (altitude_ft) {
-            *altitude_ft = call_java1("get_altitude");
-            if (*altitude_ft == INVALID_NUMBER) {
-                failed = true;
-                if (alt_is_wgs84) *alt_is_wgs84 = false;
-            } else if (*altitude_ft > (1000000 - 2000)) {
-                // notes:
-                // - if the altitude is wgs84 the java code adds 1000000 to it,
-                //   so that this code knows it is wgs84 altitude
-                // - the '- 2000' is to allow for negative wgs84 altitude values
-                // - wgs84 altitude is height above a reference ellipsoid, which can be
-                //   as much as 350 ft different than mean-sea-level altitude
-                *altitude_ft -= 1000000;
-                if (alt_is_wgs84) *alt_is_wgs84 = true;
-            } else {
-                if (alt_is_wgs84) *alt_is_wgs84 = false;
+    // read cached snapshot pushed from Java; allow startup retry only once
+    pthread_mutex_lock(&loc_mutex);
+    *loc     = loc_data;
+    valid    = loc_valid;
+    do_retry = (!valid && !loc_startup_wait_done);
+    if (do_retry) {
+        loc_startup_wait_done = true;
+    }
+    pthread_mutex_unlock(&loc_mutex);
+
+    if (valid) {
+        return 0;
+    }
+
+    if (do_retry) {
+        while (ms < 2000) {
+            usleep(200000);
+            ms += 200;
+
+            pthread_mutex_lock(&loc_mutex);
+            *loc  = loc_data;
+            valid = loc_valid;
+            pthread_mutex_unlock(&loc_mutex);
+
+            if (valid) {
+                return 0;
             }
         }
-
-        // if lat/long/alt values have been obtained then return
-        if (!failed) {
-            return;
-        }
-
-        // if retries are not allowed then return
-        if (!retries_allowed) {
-            return;
-        }
-
-        // delay and try again, with 2 sec timeout
-        if (ms > 2000) {
-            ERROR("timedout\n");
-            return;
-        }
-        usleep(500000);
-        ms += 500;
+        ERROR("timedout waiting for initial location\n");
     }
+
+    return -1;
 }
 
 // text to speech
@@ -125,11 +171,11 @@ void util_text_to_speech_stop(void) {
 // foreground service
 int util_start_foreground(void) {
     int rc = call_java1("start_foreground");
-    return rc == 0 ? 0 : -1;    
+    return rc == 0 ? 0 : -1;
 }
 int util_stop_foreground(void) {
     int rc = call_java1("stop_foreground");
-    return rc == 0 ? 0 : -1;    
+    return rc == 0 ? 0 : -1;
 }
 bool util_is_foreground_enabled(void) {
     return call_java1("is_foreground_enabled") == 1;
@@ -172,7 +218,7 @@ static double call_java1(const char *method_name)
     jmethodID method_id = 0;
     double method_ret_double = INVALID_NUMBER;
 
-    // retrieve the JNI environment.,
+    // retrieve the JNI environment,
     // retrieve the Java instance of the SDLActivity,
     // find the Java class of the activity. It should be SDLActivity or a subclass of it.
     JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv();
@@ -202,13 +248,41 @@ static double call_java1(const char *method_name)
     return method_ret_double;
 }
 
+// call method 'double proc(int arg1, int arg2)'
+static double call_java_ii(const char *method_name, int arg1, int arg2)
+{
+    jmethodID method_id = 0;
+    double method_ret_double = INVALID_NUMBER;
+
+    JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    jclass clazz(env->GetObjectClass(activity));
+
+    method_id = env->GetMethodID(clazz, method_name, "(II)D");
+
+    if (method_id != 0) {
+        method_ret_double = env->CallDoubleMethod(activity, method_id, (jint)arg1, (jint)arg2);
+    }
+
+    if (method_id == 0) {
+        ERROR("failed to get method_id for %s\n", method_name);
+    } else if (method_ret_double == INVALID_NUMBER) {
+        ERROR("%s method returned failure\n", method_name);
+    }
+
+    env->DeleteLocalRef(activity);
+    env->DeleteLocalRef(clazz);
+
+    return method_ret_double;
+}
+
 // call method 'double proc(String s)'
 static double call_java2(const char *method_name, char *arg_str)
 {
     jmethodID method_id = 0;
     double method_ret_double = INVALID_NUMBER;
 
-    // retrieve the JNI environment.,
+    // retrieve the JNI environment,
     // retrieve the Java instance of the SDLActivity,
     // find the Java class of the activity. It should be SDLActivity or a subclass of it.
     JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv();
@@ -220,14 +294,12 @@ static double call_java2(const char *method_name, char *arg_str)
 
     // if got the method_id then ...
     if (method_id != 0) {
-        // Convert C string 'arg_str' to Java String
-        // Note - When using JNI's NewStringUTF function, you are creating a new java.lang.String
-        //        object within the Java Virtual Machine (JVM). This jstring is a local reference,
-        //        and its memory management is handled by the JVM's garbage collector.
         jstring java_string = env->NewStringUTF(arg_str);
 
         // call method
         method_ret_double = env->CallDoubleMethod(activity, method_id, java_string);
+
+        env->DeleteLocalRef(java_string);
     }
 
     // print error messages
@@ -245,13 +317,13 @@ static double call_java2(const char *method_name, char *arg_str)
     return method_ret_double;
 }
 
-// call method 'short[] proc(int arg_unused)' 
+// call method 'short[] proc(int arg_unused)'
 double call_java3(const char *method_name, float *caller_array, int num_array_elements)
 {
     jmethodID method_id = 0;
     int arg_unused = 0;
 
-    // retrieve the JNI environment.,
+    // retrieve the JNI environment,
     // retrieve the Java instance of the SDLActivity,
     // find the Java class of the activity. It should be SDLActivity or a subclass of it.
     JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv();
@@ -280,9 +352,10 @@ double call_java3(const char *method_name, float *caller_array, int num_array_el
     jsize length = env->GetArrayLength(array);
     jshort* array_elements = env->GetShortArrayElements(array, nullptr);
     if (length != num_array_elements) {
-        ERROR("%s method returned unexpected length=%d, expected=%d\n", 
+        ERROR("%s method returned unexpected length=%d, expected=%d\n",
               method_name, length, num_array_elements);
         env->ReleaseShortArrayElements(array, array_elements, JNI_ABORT);
+        env->DeleteLocalRef(array);
         env->DeleteLocalRef(activity);
         env->DeleteLocalRef(clazz);
         return INVALID_NUMBER;
@@ -300,6 +373,7 @@ double call_java3(const char *method_name, float *caller_array, int num_array_el
     env->ReleaseShortArrayElements(array, array_elements, JNI_ABORT);
 
     // clean up
+    env->DeleteLocalRef(array);
     env->DeleteLocalRef(activity);
     env->DeleteLocalRef(clazz);
 
@@ -320,44 +394,61 @@ double call_java3(const char *method_name, float *caller_array, int num_array_el
 #include <time.h>
 #include <string.h>
 
-void util_android_utils_init(void) { }
+void util_android_utils_init(int loc_interval_sec, int loc_priority)
+{
+    (void)loc_interval_sec;
+    (void)loc_priority;
+}
 
 void util_android_utils_destroy(void) { }
 
-void util_get_location(double *latitude, double *longitude, double *altitude, bool *alt_is_wgs84)
+void util_set_location_params(int loc_interval_sec, int loc_priority)
+{
+    (void)loc_interval_sec;
+    (void)loc_priority;
+}
+
+int util_get_location(util_location_t *loc)
 {
     #define TEST_LATITUDE     42.4222
     #define TEST_LONGITUDE   -71.6226
     #define TEST_ALTITUDE_FT  454.0
+    #define TEST_ACCURACY_M   5.0
+    #define TEST_SPEED_MPH    0.0
+    #define TEST_BEARING_DEG  0.0
 
-    if (latitude) {
-        *latitude = TEST_LATITUDE;
+    if (loc == NULL) {
+        return -1;
     }
-    if (longitude) {
+
+    loc->latitude = TEST_LATITUDE;
 #if 1
-        *longitude = TEST_LONGITUDE;
+    loc->longitude   = TEST_LONGITUDE;
+    loc->speed_mph   = TEST_SPEED_MPH;
+    loc->bearing_deg = TEST_BEARING_DEG;
 #else
-        static time_t tstart;
+    static time_t tstart;
 
-        // for testing, 
-        // simulate velocity in west direction
-        if (tstart == 0) {
-            tstart = time(NULL);
-        }
+    // for testing,
+    // simulate velocity in west direction
+    if (tstart == 0) {
+        tstart = time(NULL);
+    }
 
-        #define RATE 600.0  // mph
-        #define COS_LAT 0.738
-        *longitude = TEST_LONGITUDE - 
-                     (RATE * (time(NULL) - tstart) / 3600.) / 
-                     (COS_LAT * 69.) ;
+    #define RATE 600.0  // mph
+    #define COS_LAT 0.738
+    loc->longitude   = TEST_LONGITUDE -
+                       (RATE * (time(NULL) - tstart) / 3600.) /
+                       (COS_LAT * 69.);
+    loc->speed_mph   = RATE;
+    loc->bearing_deg = 270.0;
 #endif
-    }
-    if (altitude) {
-        *altitude = TEST_ALTITUDE_FT;
-    }
-    if (alt_is_wgs84) {
-        *alt_is_wgs84 = false;
-    }
+    loc->altitude_ft  = TEST_ALTITUDE_FT;
+    loc->alt_is_wgs84 = false;
+    loc->accuracy_m   = TEST_ACCURACY_M;
+    loc->time_us      = util_get_real_time_microsec();
+
+    return 0;
 }
 
 void util_text_to_speech(char *text) { }

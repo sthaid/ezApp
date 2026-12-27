@@ -590,7 +590,10 @@ metadata_t *create_and_map_metadata_file(int num)
     strftime(md->time, sizeof(md->time), "%H:%M %Z", tm);
 
     // - latitude & longitude
-    util_get_location(&md->latitude, &md->longitude, NULL, NULL);
+    util_location_t loc;
+    util_get_location(&loc);
+    md->latitude  = loc.latitude;
+    md->longitude = loc.longitude;
 
     // - city & state 
     find_nearest_city(md->latitude, md->longitude, 

@@ -1,10 +1,12 @@
 package org.libsdl.app;
 
-import android.os.Build;
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.util.Log;
-import android.os.Binder;
-import android.os.IBinder;
 
 import android.speech.tts.TextToSpeech;
 import java.util.Locale;
@@ -14,9 +16,10 @@ import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.LocationRequest;
 import com.google.android.gms.location.LocationCallback;
 import com.google.android.gms.location.LocationResult;
+import com.google.android.gms.location.Priority;
+import com.google.android.gms.tasks.OnSuccessListener;
 import android.location.Location;
 import android.location.altitude.AltitudeConverter;
-import android.os.Looper;
 
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraManager;
@@ -25,40 +28,48 @@ import android.view.Gravity;
 import java.io.IOException;
 
 public class ezApp_utils {
-    private static final String                TAG = "EZAPP";
-    private static final int                   INVALID_NUMBER = 999999999;
-    private static final double                METERS_TO_FEET = 3.28084;
-    private static final int                   MSL   = 0;
-    private static final int                   WGS84 = 1;
+    private static final String  TAG            = "EZAPP";
+    private static final int     INVALID_NUMBER = 999999999;
+    private static final double  METERS_TO_FEET = 3.28084;
+    private static final double  MPS_TO_MPH     = 2.2369362920544;
 
-    private static TextToSpeech                mTts;
-    private static boolean                     isTtsInitialized = false;
+    // Must match LOC_PRIORITY_* defines in private.h
+    private static final int LOC_PRIORITY_HIGH_ACCURACY           = 0;
+    private static final int LOC_PRIORITY_BALANCED_POWER_ACCURACY = 1;
+    private static final int LOC_PRIORITY_LOW_POWER               = 2;
+    private static final int LOC_PRIORITY_PASSIVE                 = 3;
 
-    private static FusedLocationProviderClient fusedLocationClient;
-    private static LocationCallback            locationCallback;
-    private static double                      latitude          = INVALID_NUMBER;
-    private static double                      longitude         = INVALID_NUMBER;
-    private static double                      altitude_ft_msl   = INVALID_NUMBER;
-    private static double                      altitude_ft_wgs84 = INVALID_NUMBER;
+    private Context                     mContext;
 
-    private static CameraManager               cameraManager;
-    private static String                      cameraId;
-    private static boolean                     flashlight_is_on = false;
+    private TextToSpeech                mTts;
+    private volatile boolean            isTtsInitialized = false;
+
+    private FusedLocationProviderClient fusedLocationClient;
+    private LocationCallback            locationCallback;
+    private HandlerThread               locationThread;
+    private Handler                     locationHandler;
+    private AltitudeConverter           altitudeConverter;
+    private boolean                     locationUpdatesActive = false;
+
+    private CameraManager               cameraManager;
+    private String                      cameraId;
+    private boolean                     flashlight_is_on = false;
 
     //
     // constructor
     //
 
-    public ezApp_utils(Context cx) {
+    public ezApp_utils(Context cx, int locIntervalSec, int locPriority) {
         Log.i(TAG, "utils init");
+        mContext = cx.getApplicationContext();
 
         //
         // Initialize TextToSpeech support
         //
 
-        mTts = new TextToSpeech(cx, new TextToSpeech.OnInitListener() {
+        mTts = new TextToSpeech(mContext, new TextToSpeech.OnInitListener() {
             @Override
-            public void onInit(int status) { 
+            public void onInit(int status) {
                 if (status != TextToSpeech.ERROR) {
                     int result = mTts.setLanguage(Locale.US);
                     if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -67,80 +78,74 @@ public class ezApp_utils {
                         isTtsInitialized = true;
                     }
                 }
-            } 
+            }
         });
 
         //
         // Initialize Location support
         //
 
-        fusedLocationClient = LocationServices.getFusedLocationProviderClient(cx);
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(mContext);
+
+        // Reuse a single AltitudeConverter instance on Android 14+ (API 34+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            altitudeConverter = new AltitudeConverter();
+        }
+
+        // Run location callbacks and MSL altitude conversion on a background thread
+        // so disk I/O in AltitudeConverter never blocks the UI thread
+        locationThread = new HandlerThread("ezApp_location");
+        locationThread.start();
+        locationHandler = new Handler(locationThread.getLooper());
 
         locationCallback = new LocationCallback() {
             @Override
             public void onLocationResult(LocationResult locationResult) {
                 if (locationResult == null) {
-                    latitude          = INVALID_NUMBER;
-                    longitude         = INVALID_NUMBER;
-                    altitude_ft_msl   = INVALID_NUMBER;
-                    altitude_ft_wgs84 = INVALID_NUMBER;
                     return;
                 }
-
-                for (Location location : locationResult.getLocations()) {
-                    // get current latitude and longitude
-                    latitude  = location.getLatitude();
-                    longitude = location.getLongitude();
-
-                    // if altitude is not available then set altitude values to INVALID_NUMBER
-                    if (!location.hasAltitude()) {
-                        altitude_ft_msl   = INVALID_NUMBER;
-                        altitude_ft_wgs84 = INVALID_NUMBER;
-
-                    // else if running on API 34 or higher then the altitude converter
-                    // should be available; altitude converter provides Mean Sea Level altitude
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        // attach altitude Mean-Sea-Lvel (MSL) converter; and get altitude_ft_msl
-                        try {
-                            AltitudeConverter altitudeConverter = new AltitudeConverter();
-                            altitudeConverter.addMslAltitudeToLocation(cx, location);
-                            if (location.hasMslAltitude()) {
-                                altitude_ft_msl = location.getMslAltitudeMeters() * METERS_TO_FEET;
-                            } else {
-                                altitude_ft_msl = INVALID_NUMBER;
-                            }
-                        } catch (IOException e) {
-                            Log.e(TAG, "addMslAltitudeToLocation failed");
-                            altitude_ft_msl = INVALID_NUMBER;
-                        }
-
-                        // get the altitude referenced to the WGS84 ellipsoid
-                        altitude_ft_wgs84 = location.getAltitude() * METERS_TO_FEET;
-
-                    // else mean-sea-level altitude not available, provide WGS84 altitude
-                    } else {
-                        altitude_ft_msl   = INVALID_NUMBER;
-                        altitude_ft_wgs84 = location.getAltitude() * METERS_TO_FEET;
-                    }
-                        
-                    // debug print location/altitude result
-                    //Log.i(TAG, String.format("lat/long/alt = %.4f %.4f %.0f msl %.0f wgs84",
-                    //              latitude, longitude, altitude_ft_msl, altitude_ft_wgs84));
+                Location location = locationResult.getLastLocation();
+                if (location != null) {
+                    processLocation(location);
                 }
             }
         };
 
-        LocationRequest locationRequest = LocationRequest.create();
-        locationRequest.setInterval(10*1000);  // 10 second update interval   xxx make this adjustable
-        locationRequest.setPriority(LocationRequest.PRIORITY_HIGH_ACCURACY);
-        fusedLocationClient.requestLocationUpdates(locationRequest, locationCallback, Looper.getMainLooper());
+        // Seed initial location from last known fix if permission is granted
+        if (hasLocationPermission()) {
+            try {
+                fusedLocationClient.getLastLocation().addOnSuccessListener(new OnSuccessListener<Location>() {
+                    @Override
+                    public void onSuccess(final Location location) {
+                        if (location == null) {
+                            return;
+                        }
+                        synchronized (ezApp_utils.this) {
+                            if (locationHandler != null) {
+                                locationHandler.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        processLocation(location);
+                                    }
+                                });
+                            }
+                        }
+                    }
+                });
+            } catch (SecurityException e) {
+                Log.e(TAG, "getLastLocation SecurityException: " + e.getMessage());
+            }
+        }
+
+        // Start periodic location updates with configured interval and priority
+        set_location_params(locIntervalSec, locPriority);
 
         //
         // Initialize flashlight support
         //
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            cameraManager = (CameraManager) cx.getSystemService(Context.CAMERA_SERVICE);
+            cameraManager = (CameraManager) mContext.getSystemService(Context.CAMERA_SERVICE);
             try {
                 // get the first camera ID
                 cameraId = cameraManager.getCameraIdList()[0];
@@ -160,11 +165,20 @@ public class ezApp_utils {
             mTts.stop();
             mTts.shutdown();
             mTts = null;
+            isTtsInitialized = false;
         }
 
         Log.i(TAG, "utils destroy location");
-        if (fusedLocationClient != null && locationCallback != null) {
-            fusedLocationClient.removeLocationUpdates(locationCallback);
+        synchronized (this) {
+            if (fusedLocationClient != null && locationCallback != null && locationUpdatesActive) {
+                fusedLocationClient.removeLocationUpdates(locationCallback);
+                locationUpdatesActive = false;
+            }
+            if (locationThread != null) {
+                locationThread.quitSafely();
+                locationThread = null;
+                locationHandler = null;
+            }
         }
 
         Log.i(TAG, "utils destroy done");
@@ -181,10 +195,10 @@ public class ezApp_utils {
         if (isTtsInitialized && mTts != null) {
             if (message.length() > 0) {
                 Log.i(TAG, "tts speaking: " + message);
-                status = mTts.speak(message, 
+                status = mTts.speak(message,
                                     TextToSpeech.QUEUE_FLUSH,  // flush in progress tts
                                     null,            // engine params, can be null
-                                    "utteranceId1"); //  an unique identifier for this request
+                                    "utteranceId1"); // a unique identifier for this request
             } else {
                 Log.i(TAG, "tts stopping");
                 status = mTts.stop();
@@ -199,23 +213,102 @@ public class ezApp_utils {
     // location
     //
 
-    public double get_latitude() {
-        return latitude;
+    private boolean hasLocationPermission() {
+        return mContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || mContext.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
-    public double get_longitude() {
-        return longitude;
-    }
-
-    public double get_altitude() {
-        if (altitude_ft_msl != INVALID_NUMBER) {
-            return altitude_ft_msl;
-        } else if (altitude_ft_wgs84 != INVALID_NUMBER) {
-            // add 1000000 to indicate to caller the alt is wgs84
-            return altitude_ft_wgs84 + 1000000;
-        } else {
-            return INVALID_NUMBER;
+    private int toGmsPriority(int locPriority) {
+        switch (locPriority) {
+        case LOC_PRIORITY_HIGH_ACCURACY:
+            return Priority.PRIORITY_HIGH_ACCURACY;
+        case LOC_PRIORITY_BALANCED_POWER_ACCURACY:
+            return Priority.PRIORITY_BALANCED_POWER_ACCURACY;
+        case LOC_PRIORITY_LOW_POWER:
+            return Priority.PRIORITY_LOW_POWER;
+        case LOC_PRIORITY_PASSIVE:
+            return Priority.PRIORITY_PASSIVE;
+        default:
+            Log.e(TAG, "invalid locPriority " + locPriority + ", defaulting to HIGH_ACCURACY");
+            return Priority.PRIORITY_HIGH_ACCURACY;
         }
+    }
+
+    public synchronized void set_location_params(int locIntervalSec, int locPriority) {
+        if (fusedLocationClient == null || locationCallback == null || locationThread == null) {
+            return;
+        }
+
+        if (locationUpdatesActive) {
+            fusedLocationClient.removeLocationUpdates(locationCallback);
+            locationUpdatesActive = false;
+        }
+
+        if (locIntervalSec <= 0) {
+            Log.i(TAG, "location updates disabled (interval=" + locIntervalSec + ")");
+            return;
+        }
+
+        if (!hasLocationPermission()) {
+            Log.e(TAG, "location permission not granted; skipping requestLocationUpdates");
+            return;
+        }
+
+        int gmsPriority = toGmsPriority(locPriority);
+        long intervalMs = locIntervalSec * 1000L;
+
+        Log.i(TAG, String.format("requestLocationUpdates interval=%d sec, priority=%d (gms=%d)",
+                                 locIntervalSec, locPriority, gmsPriority));
+
+        LocationRequest locationRequest = new LocationRequest.Builder(gmsPriority, intervalMs)
+                .build();
+
+        try {
+            fusedLocationClient.requestLocationUpdates(
+                    locationRequest, locationCallback, locationThread.getLooper());
+            locationUpdatesActive = true;
+        } catch (SecurityException e) {
+            Log.e(TAG, "requestLocationUpdates SecurityException: " + e.getMessage());
+        }
+    }
+
+    private void processLocation(Location location) {
+        double latitude    = location.getLatitude();
+        double longitude   = location.getLongitude();
+        double altitudeFt  = INVALID_NUMBER;
+        boolean altIsWgs84 = false;
+        double accuracyM   = location.hasAccuracy() ? location.getAccuracy() : INVALID_NUMBER;
+        double speedMph    = location.hasSpeed() ? (location.getSpeed() * MPS_TO_MPH) : INVALID_NUMBER;
+        double bearingDeg  = location.hasBearing() ? location.getBearing() : INVALID_NUMBER;
+        long timeUs        = location.getTime() * 1000L;
+
+        if (location.hasAltitude()) {
+            // On API 34+, convert WGS84 altitude to Mean Sea Level (MSL)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && altitudeConverter != null) {
+                try {
+                    altitudeConverter.addMslAltitudeToLocation(mContext, location);
+                    if (location.hasMslAltitude()) {
+                        altitudeFt = location.getMslAltitudeMeters() * METERS_TO_FEET;
+                        altIsWgs84 = false;
+                    } else {
+                        altitudeFt = location.getAltitude() * METERS_TO_FEET;
+                        altIsWgs84 = true;
+                    }
+                } catch (IOException e) {
+                    Log.e(TAG, "addMslAltitudeToLocation failed: " + e.getMessage());
+                    altitudeFt = location.getAltitude() * METERS_TO_FEET;
+                    altIsWgs84 = true;
+                }
+            } else {
+                altitudeFt = location.getAltitude() * METERS_TO_FEET;
+                altIsWgs84 = true;
+            }
+        }
+
+        // Push location snapshot to native C code
+        SDLActivity.nativeOnLocationUpdate(
+                latitude, longitude, altitudeFt, altIsWgs84,
+                accuracyM, speedMph, bearingDeg, timeUs);
     }
 
     //

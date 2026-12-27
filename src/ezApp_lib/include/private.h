@@ -116,8 +116,17 @@ int num_svcs_running(void);
 // utils_android.cpp
 // --------------------
 
-void util_android_utils_init(void);
+#define LOC_PRIORITY_HIGH_ACCURACY            0
+#define LOC_PRIORITY_BALANCED_POWER_ACCURACY  1
+#define LOC_PRIORITY_LOW_POWER                2
+#define LOC_PRIORITY_PASSIVE                  3
+
+#define DEFAULT_LOC_INTERVAL_SEC              10
+#define DEFAULT_LOC_PRIORITY                  LOC_PRIORITY_HIGH_ACCURACY
+
+void util_android_utils_init(int loc_interval_sec, int loc_priority);
 void util_android_utils_destroy(void);
+void util_set_location_params(int loc_interval_sec, int loc_priority);
 int util_start_foreground(void);
 int util_stop_foreground(void);
 bool util_is_foreground_enabled(void);

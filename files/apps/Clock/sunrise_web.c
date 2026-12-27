@@ -32,11 +32,13 @@ void sunrise_sunset_web(char *sunrise, char *sunset, char *midday, char *daytime
     strcpy(daytime, "N/A");
 
     // get location
-    util_get_location(&latitude, &longitude, NULL, NULL);
-    if (latitude == INVALID_NUMBER || longitude == INVALID_NUMBER) {
+    util_location_t loc;
+    if (util_get_location(&loc) != 0) {
         printf("E %s: failed to get gps location\n", progname);
         goto done;
     }
+    latitude  = loc.latitude;
+    longitude = loc.longitude;
 
     // get sunrise and sunset times in json format from sunrise-sunset.org
     // references:

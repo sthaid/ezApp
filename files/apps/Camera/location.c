@@ -296,8 +296,12 @@ void location(void)
 
 void map_location_init(void)
 {
-    util_get_location(&map_latitude, &map_longitude, NULL, NULL);
-    if (map_latitude == INVALID_NUMBER || map_longitude == INVALID_NUMBER) {
+    util_location_t loc;
+
+    if (util_get_location(&loc) == 0) {
+        map_latitude  = loc.latitude;
+        map_longitude = loc.longitude;
+    } else {
         map_latitude  = BOSTON_LATITUDE;
         map_longitude = BOSTON_LONGITUDE;
     }

@@ -110,10 +110,13 @@ int main(int argc, char **argv)
 
 void periodic_processing(void)
 {
-    char   city[MAX_NAME];
-    char   state[MAX_NAME];
-    double latitude, longitude, timestamp_sec, distance_meters;
-    bool   is_outlier;
+    char            city[MAX_NAME];
+    char            state[MAX_NAME];
+    util_location_t loc;
+    double          timestamp_sec, distance_meters;
+    bool            is_outlier;
+
+    static long     last_time_us;
 
 #if 0
     // print interval since last call
@@ -130,17 +133,22 @@ void periodic_processing(void)
         return;
     }
 
-    // get current latitude and longitude
-    util_get_location(&latitude, &longitude, NULL, NULL);
-    if (latitude == INVALID_NUMBER || longitude == INVALID_NUMBER) {
+    // get current location
+    if (util_get_location(&loc) != 0) {
         return;
     }
 
-    // xxx
-    timestamp_sec = util_microsec_timer() / 1000000.0;
-    is_outlier = filter_fused_location(latitude, longitude, timestamp_sec, &distance_meters);
+    // skip duplicate/stale fix if timestamp has not changed
+    if (loc.time_us != 0 && loc.time_us == last_time_us) {
+        return;
+    }
+    last_time_us = loc.time_us;
+
+    // filter outliers using actual fix timestamp
+    timestamp_sec = (loc.time_us != 0) ? (loc.time_us / 1000000.0) : (util_microsec_timer() / 1000000.0);
+    is_outlier = filter_fused_location(loc.latitude, loc.longitude, timestamp_sec, &distance_meters);
     if (is_outlier) {
-        printf("E %s: discarding outlier %0.3f %0.3f\n", progname, latitude, longitude);
+        printf("E %s: discarding outlier %0.3f %0.3f\n", progname, loc.latitude, loc.longitude);
         return;
     }
 
@@ -148,13 +156,13 @@ void periodic_processing(void)
     // - find location in database that is closest to current lat/long;
     // - if city is different than most recent entry in loc_file
     //   then add new entry to loc file, 
-    find_closest_loc_data(latitude, longitude, city, state, NULL, NULL);
+    find_closest_loc_data(loc.latitude, loc.longitude, city, state, NULL, NULL);
     if (city[0] != '\0' && strcmp(most_recent_loc_hist_city(), city) != 0) {
         add_entry_to_loc_hist(city, state);
     }
 
-    // append this fix, including meters traveled since the previous one xxx
-    add_entry_to_loc_hist2(latitude, longitude, distance_meters);
+    // append this fix, including meters traveled since the previous one
+    add_entry_to_loc_hist2(loc.latitude, loc.longitude, distance_meters);
 }
 
 // -----------------  PROCESS REQ  ----------------------------------
