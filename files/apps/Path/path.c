@@ -59,8 +59,6 @@
 
 typedef struct {
     int    last_day;
-    double map_ctr_lat;
-    double map_ctr_lon;
     int    track_start_secs;
     int    track_end_secs;
     double map_height_miles;
@@ -75,13 +73,16 @@ typedef struct {
 
 char                   *progname;
 char                   *data_dir;
+bool                    end_program;
 
 params_t                params;
-bool                    end_program;
+
+double                  map_ctr_lat;
+double                  map_ctr_lon;
 double                  mag_decl;
 double                  map_heading;
 
-int                     last_day;
+int                     last_day; // xxx how is this used
 loc_hist2_t            *lh2;
 struct loc_hist2_day_s *lh2d;
 
@@ -94,8 +95,9 @@ bool                    tgt_set_enabled;
 int init_params(void);
 
 void display(void);
-void display_loc_points(double *distance_meters);
-void get_current_lat_lon(double *lat, double *lon);
+void display_loc_points(int start_secs, int end_secs, double *distance_meters);
+void get_first_lat_lon_secs(double *lat, double *lon, int *secs);
+void get_last_lat_lon_secs(double *lat, double *lon, int *secs);
 void display_map_mark(double lat, double lon, sdlx_color_t color);
 void cvt_lat_lon_to_xy(double lat, double lon, int *x, int *y, bool *xy_on_map_display);
 void cvt_xy_to_lat_lon(double x, double y, double *lat, double *lon);
@@ -189,14 +191,14 @@ int main(int argc, char **argv)
 
 int init_params(void)
 {
-    double lat, lon;
-
     // get the current lat/lon from the loc_hist2 file
-    get_current_lat_lon(&lat, &lon);
-    if (lat == INVALID_NUMBER || lon == INVALID_NUMBER) {
+    get_last_lat_lon_secs(&map_ctr_lat, &map_ctr_lon, NULL);
+    if (map_ctr_lat == INVALID_NUMBER || map_ctr_lon == INVALID_NUMBER) {
         printf("E %s: failed to get current lat/lon\n", progname);
+        // xxx display error screen
         return -1;
     }
+    printf("I %s: cur lat/lon = %0.4f %0.4f\n", progname, map_ctr_lat, map_ctr_lon);
 
     // read the last_day param;
     // if failed, or doesn't match lh2->last_day then
@@ -208,9 +210,7 @@ int init_params(void)
     if (last_day != lh2->last_day) {
         printf("I %s: setting params to default\n", progname);
         params.last_day           = lh2->last_day;
-        params.map_ctr_lat        = lat;
-        params.map_ctr_lon        = lon;
-        params.track_start_secs   = 0;
+        params.track_start_secs   = 0;  // xxx use start and end of data
         params.track_end_secs     = 86400 - 60;
         params.map_height_miles   = 1.5;
         params.map_lock_north     = false;
@@ -218,8 +218,6 @@ int init_params(void)
         params.tgt_lon            = INVALID_NUMBER;
 
         util_set_numeric_param(data_dir, "last_day",         params.last_day);
-        util_set_numeric_param(data_dir, "map_ctr_lat",      params.map_ctr_lat);
-        util_set_numeric_param(data_dir, "map_ctr_lon",      params.map_ctr_lon);
         util_set_numeric_param(data_dir, "track_start_secs", params.track_start_secs);
         util_set_numeric_param(data_dir, "track_end_secs",   params.track_end_secs);
         util_set_numeric_param(data_dir, "map_height_miles", params.map_height_miles);
@@ -227,10 +225,8 @@ int init_params(void)
         util_set_numeric_param(data_dir, "tgt_lat",          params.tgt_lat);
         util_set_numeric_param(data_dir, "tgt_lon",          params.tgt_lon);
     } else {
-        printf(" %s: reading params\n", progname);
+        printf("I %s: reading params\n", progname);
         params.last_day         = util_get_numeric_param(data_dir, "last_day",         lh2->last_day);
-        params.map_ctr_lat      = util_get_numeric_param(data_dir, "map_ctr_lat",      lat);
-        params.map_ctr_lon      = util_get_numeric_param(data_dir, "map_ctr_lon",      lon);
         params.track_start_secs = util_get_numeric_param(data_dir, "track_start_secs", 0);
         params.track_end_secs   = util_get_numeric_param(data_dir, "track_end_secs",   86400-60);
         params.map_height_miles = util_get_numeric_param(data_dir, "map_height_miles", 1.5);
@@ -241,7 +237,6 @@ int init_params(void)
 
     // print params
     printf("I %s: params.last_day         = %d\n", progname, params.last_day);
-    printf("I %s: params.map_ctr_lat/lon  = %0.4f %0.4f\n", progname, params.map_ctr_lat, params.map_ctr_lon);
     printf("I %s: params.track_start/end  = %d %d secs\n", progname, params.track_start_secs, params.track_end_secs);
     printf("I %s: params.map_height_miles = %0.4f\n", progname, params.map_height_miles);
     printf("I %s: params.map_lock_north   = %d\n", progname, params.map_lock_north);
@@ -257,9 +252,10 @@ void display(void)
     sdlx_event_t    event;
     sdlx_loc_t      dest, *loc;
     double          mag_heading, true_heading;
-    double          distance_meters;
-    double          width_miles;
+    double          distance_miles;
+    double          map_width_miles;
     double          lat, lon;
+    int             start_secs, end_secs, cur_end_secs;
     char            str[100];
     char           *err_str;
 
@@ -285,7 +281,20 @@ void display(void)
 
         sdlx_set_render_target(map_texture);
         sdlx_clear_texture(map_texture, COLOR_BLACK);
-        display_loc_points(&distance_meters);
+
+        // xxx check against first
+        start_secs = params.track_start_secs;
+
+        get_last_lat_lon_secs(NULL, NULL, &cur_end_secs);
+        if (params.track_end_secs == INVALID_NUMBER ||
+            params.track_end_secs > cur_end_secs)
+        {
+            end_secs = cur_end_secs;
+        } else {
+            end_secs = params.track_end_secs;
+        }
+
+        display_loc_points(start_secs, end_secs, &distance_miles);
         sdlx_set_render_target(NULL);
 
         // ----------------------------------
@@ -360,16 +369,16 @@ void display(void)
                               "%s", str);
 
         // display map width scale 
-        width_miles = params.map_height_miles * ((double)sdlx_win_width / MAP_WH);
+        map_width_miles = params.map_height_miles * ((double)sdlx_win_width / MAP_WH);
         sdlx_render_printf_ex(sdlx_win_width/2, ROW2Y(1),
                               FONT_SMALL, COLOR_WHITE, FLAG_X_CTR,
-                              "map width %s miles", double_to_str(width_miles));
+                              "map width %s miles", double_to_str(map_width_miles));
 
         // display compass on the map
         display_compass(true_heading);
 
         // display mark on map at current location
-        get_current_lat_lon(&lat, &lon);
+        get_last_lat_lon_secs(&lat, &lon, NULL);
         if (lat != INVALID_NUMBER && lon != INVALID_NUMBER) {
             display_map_mark(lat, lon, COLOR_WHITE);
         } else {
@@ -382,7 +391,7 @@ void display(void)
             display_map_mark(params.tgt_lat, params.tgt_lon, COLOR_BLUE);
 
             // display the range and bearing to the target
-            get_current_lat_lon(&lat, &lon);
+            get_last_lat_lon_secs(&lat, &lon, NULL);
             if (lat != INVALID_NUMBER && lon != INVALID_NUMBER) {
                 double range_miles, bearing_deg;
                 calc_range_and_bearing(
@@ -395,8 +404,18 @@ void display(void)
             }
         }
 
+        // if set tgt is enabled then display message on map
+        // describing how to set the target location
+        if (tgt_set_enabled) {
+            sdlx_render_printf_ex(sdlx_win_width/2, MAP_YB-3*sdlx_char_height(FONT_SMALL),
+                                  FONT_SMALL, COLOR_WHITE, FLAG_X_CTR,
+                                  "%s",
+                                  "Tap map to set target or\ntap SetTgt again to use\ncurrent location.");
+        }
+
         // draw border around the map display area;
         // display the border in COLOR_LIGHT_BLUE when target set is enabled
+        // xxx maybe always use same color
         sdlx_render_rect(0, 0, sdlx_win_width, MAP_WH, MAP_BORDER, 
                          tgt_set_enabled ? COLOR_LIGHT_BLUE : COLOR_GREEN);
 
@@ -413,27 +432,25 @@ void display(void)
                            get_month_str(lh2d->month),
                            lh2d->day);
 
-        // 1: distance and speed
+        // 1: distance and average speed
         yloc = MAP_YB+ROW2Y(1);
         sdlx_render_printf(0, yloc,
-                           "%s mi. xxx mph", 
-                           double_to_str(distance_meters * METERS_TO_MILES));
-        // xxx             double_to_str(distance_meters / (end_secs - params.track_start_secs) * METERS_PER_SEC_TO_MILES_PER_HOUR
+                           "%s mi. %s mph", 
+                           double_to_str(distance_miles),
+                           double_to_str(distance_miles / ((end_secs - start_secs) / 3600.0)));
 
         // 2: display time of track start and end, and register event to modify them
         yloc = MAP_YB+ROW2Y(2);
         loc = sdlx_render_printf_ex(0, yloc,
                                     FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
                                     "%s",
-                                    secs_to_hour_min_str(params.track_start_secs));
+                                    secs_to_hour_min_str(start_secs));
         sdlx_register_event(loc, EVID_START_SECS);
 
-        //xxx sdlx_render_printf(COL2X(5), yloc, " - ");
-
-        loc = sdlx_render_printf_ex(COL2X(8), yloc,
+        loc = sdlx_render_printf_ex(COL2X(10), yloc,
                                     FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
                                     "%s",
-                                    secs_to_hour_min_str(params.track_end_secs));
+                                    secs_to_hour_min_str(end_secs));
         sdlx_register_event(loc, EVID_END_SECS);
 
         // 3.5: controls to set and clear target
@@ -443,12 +460,12 @@ void display(void)
                                     "SetTgt");
         sdlx_register_event(loc, EVID_SET_TARGET_ENABLE);
 
-        loc = sdlx_render_printf_ex(COL2X(8), yloc,
+        loc = sdlx_render_printf_ex(COL2X(10), yloc,
                                     FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
                                     "ClrTgt");
         sdlx_register_event(loc, EVID_CLR_TARGET);
 
-        // xxx.xxx: err_str
+        // 5.0: err_str
         if (err_str) {
             sdlx_render_printf_ex(0, MAP_YB+ROW2Y(5), 
                                   FONT_NORMAL, COLOR_RED, FLAG_NONE,
@@ -509,12 +526,12 @@ void display(void)
                           event.u.motion.yrel * sind(map_heading);
             double yrel = event.u.motion.xrel * sind(map_heading) + 
                           event.u.motion.yrel * cosd(map_heading);
-            params.map_ctr_lat += yrel * 
-                                  (params.map_height_miles / MAP_WH) / 
-                                  MILES_PER_DEGREE_LATITUDE;
-            params.map_ctr_lon -= xrel * 
-                                  (params.map_height_miles / MAP_WH) / 
-                                  MILES_PER_DEGREE_LONGITUDE(params.map_ctr_lat);
+            map_ctr_lat += yrel * 
+                           (params.map_height_miles / MAP_WH) / 
+                           MILES_PER_DEGREE_LATITUDE;
+            map_ctr_lon -= xrel * 
+                           (params.map_height_miles / MAP_WH) / 
+                           MILES_PER_DEGREE_LONGITUDE(map_ctr_lat);
             break; }
         case EVID_PINCH:
             if (event.u.pinch.scale == 0) break;
@@ -526,20 +543,38 @@ void display(void)
             params.map_lock_north = !params.map_lock_north;
             break;
         case EVID_START_SECS: {
-            char *s, *p, dflt[50];
-            int cnt, hours, minutes;
-            get_current_hms(&hours, &minutes, NULL);
-            sprintf(dflt, "%02d:%02d", hours, minutes);
-            s = sdlx_get_input_str("Start hh.mm", true, dflt);
-            if ((p = strchr(s, '.'))) *p = ':';
-            cnt = sscanf(s, "%d:%d", &hours, &minutes);
-            if (cnt == 1 && hours >= 0 && hours < 24) {
-                params.track_start_secs = hours*3600;
-            } else if (cnt == 2 && hours >= 0 && hours < 24 && minutes >= 0 && minutes < 60) {
-                params.track_start_secs = hours*3600 + minutes*60;
-            } 
+            char *s, dflt[50];
+            int cnt, first_secs, last_secs, input_hours, input_minutes, input_secs, secs;
+
+            // get time of first and last loc sample
+            get_first_lat_lon_secs(NULL, NULL, &first_secs);
+            get_last_lat_lon_secs(NULL, NULL, &last_secs);
+            
+            // get user input for hours, minutes, seconds (minutes and seconds are optional)
+            sprintf(dflt, "%02d.%02d.%02d", first_secs/3600, (first_secs%3600)/60, first_secs%60);
+            s = sdlx_get_input_str("Start hh.mm.ss", true, dflt);
+            input_hours = input_minutes = input_secs = 0;
+            cnt = sscanf(s, "%d.%d.%d", &input_hours, &input_minutes, &input_secs);
+            if (cnt < 1 ) {
+                break;
+            }
+            secs = 3600 * input_hours + 60 * input_minutes + input_secs;
+
+            // limit user input to be within the location samples time range
+            if (secs < first_secs) {
+                secs = first_secs;
+            } else if (secs > last_secs) {
+                secs = last_secs;
+            }
+
+            // save secs in params
+            params.track_start_secs = secs;
+            util_set_numeric_param(data_dir, "track_start_secs", params.track_start_secs);
+
+            // xxx additional checking on the end secs
             break; }
         case EVID_END_SECS: {
+            // xxx same code as above
             // xxx dont allow if out of range, just set to max
             char *s, *p, dflt[50];
             int cnt, hours, minutes;
@@ -555,8 +590,14 @@ void display(void)
             } 
             break; }
         case EVID_SET_TARGET_ENABLE:
-            tgt_set_enabled = true;
-            params.tgt_lat = params.tgt_lon = INVALID_NUMBER;
+            // when double tap SetTgt, the target lat,lon is set to current lat,lon
+            if (tgt_set_enabled) {
+                tgt_set_enabled = false;
+                get_last_lat_lon_secs(&params.tgt_lat, &params.tgt_lon, NULL);
+            } else {
+                tgt_set_enabled = true;
+                params.tgt_lat = params.tgt_lon = INVALID_NUMBER;
+            }
             break;
         case EVID_SET_TARGET_SELECTION: {
             tgt_set_enabled = false;
@@ -580,24 +621,31 @@ void display(void)
     sdlx_destroy_texture(map_texture);
 }
 
-void display_loc_points(double *distance_meters) 
+void display_loc_points(int start_secs, int end_secs, double *distance_miles)
 {
     int          i, x, y, n, tmp_secs, secs, wvlen;
     double       k_lat, k_lon, dist;
     sdlx_point_t points[MAX_LH2_LOC];
     sdlx_color_t colors[MAX_LH2_LOC];
-    int          track_start_secs, track_end_secs, track_span_secs, track_span_wvlen;
+    int          span_secs, span_wvlen;
     long         time_execution_usec;
+
+    if (start_secs == INVALID_NUMBER ||
+        end_secs == INVALID_NUMBER ||
+        end_secs < start_secs)
+    {
+        printf("E %s: end_secs=%d is <= start_secs=%d\n", progname, end_secs, start_secs);
+        *distance_miles = 0;
+        return;
+    }
 
     time_execution_usec = util_microsec_timer();
 
-    track_start_secs   = params.track_start_secs;
-    track_end_secs     = params.track_end_secs; // xxx allow for invalid num
-    track_span_secs    = (track_end_secs - track_start_secs) + 1;
-    track_span_wvlen   = WVLEN_PURPLE - WVLEN_RED;
+    span_secs  = end_secs - start_secs + 1;
+    span_wvlen = WVLEN_PURPLE - WVLEN_RED;
 
     k_lat = MILES_PER_DEGREE_LATITUDE / params.map_height_miles * MAP_WH;
-    k_lon = MILES_PER_DEGREE_LONGITUDE(params.map_ctr_lat) / params.map_height_miles * MAP_WH;
+    k_lon = MILES_PER_DEGREE_LONGITUDE(map_ctr_lat) / params.map_height_miles * MAP_WH;
 
     n = 0;
     secs = 0;
@@ -605,32 +653,32 @@ void display_loc_points(double *distance_meters)
 
     for (i = 0; i < lh2d->max_loc; i++) {
         tmp_secs = lh2d->loc[i].secs;
-        if (tmp_secs < track_start_secs) continue;
-        if (tmp_secs >= track_end_secs) break;
+        if (tmp_secs < start_secs) continue;
+        if (tmp_secs > end_secs) break;
 
         secs = tmp_secs;
         dist += lh2d->loc[i].distance;
 
-        x = MAP_XY_CTR + (lh2d->loc[i].longitude - params.map_ctr_lon) * k_lon;
+        x = MAP_XY_CTR + (lh2d->loc[i].longitude - map_ctr_lon) * k_lon;
         if (x < 0 || x > MAP_WH) {
             continue;
         }
 
-        y = MAP_XY_CTR - (lh2d->loc[i].latitude - params.map_ctr_lat) * k_lat;
+        y = MAP_XY_CTR - (lh2d->loc[i].latitude - map_ctr_lat) * k_lat;
         if (y < 0 || y > MAP_WH) {
             continue;
         }
 
         points[n].x = x;
         points[n].y = y;
-        wvlen = WVLEN_RED + ((secs - track_start_secs) / track_span_secs) * track_span_wvlen;
+        wvlen = WVLEN_RED + (((double)secs - start_secs) / span_secs) * span_wvlen;
         colors[n] = sdlx_wavelength_to_color(wvlen);
 
         n++;
         if (n == MAX_LH2_LOC) break;
     }
 
-    *distance_meters = dist;
+    *distance_miles = dist * METERS_TO_MILES;
 
     sdlx_render_points(points, n, colors, 0, NULL, MAX_POINT_SIZE);
 
@@ -638,14 +686,30 @@ void display_loc_points(double *distance_meters)
     //printf("duration = %ld ms\n", (util_microsec_timer() - time_execution_usec) / 1000);
 }
 
-void get_current_lat_lon(double *lat, double *lon)
+// xxx check that callers verify ret vals
+void get_first_lat_lon_secs(double *lat, double *lon, int *secs)
 {
     if (lh2d->max_loc > 0) {
-        *lat = lh2d->loc[lh2d->max_loc-1].latitude;
-        *lon = lh2d->loc[lh2d->max_loc-1].longitude;
+        if (lat) *lat   = lh2d->loc[0].latitude;
+        if (lon) *lon   = lh2d->loc[0].longitude;
+        if (secs) *secs = lh2d->loc[0].secs;
     } else {
-        *lat = INVALID_NUMBER;  // xxx ensure INVNUM okay elsewhere
-        *lon = INVALID_NUMBER;
+        if (lat) *lat   = INVALID_NUMBER;
+        if (lon) *lon   = INVALID_NUMBER;
+        if (secs) *secs = INVALID_NUMBER;
+    }
+}
+
+void get_last_lat_lon_secs(double *lat, double *lon, int *secs)
+{
+    if (lh2d->max_loc > 0) {
+        if (lat) *lat   = lh2d->loc[lh2d->max_loc-1].latitude;
+        if (lon) *lon   = lh2d->loc[lh2d->max_loc-1].longitude;
+        if (secs) *secs = lh2d->loc[lh2d->max_loc-1].secs;
+    } else {
+        if (lat) *lat   = INVALID_NUMBER;
+        if (lon) *lon   = INVALID_NUMBER;
+        if (secs) *secs = INVALID_NUMBER;
     }
 }
 
@@ -669,10 +733,10 @@ void cvt_lat_lon_to_xy(double lat, double lon, int *x_arg, int *y_arg, bool *xy_
     double k_lat, k_lon, x, y, x1, y1;
 
     k_lat = MILES_PER_DEGREE_LATITUDE / params.map_height_miles * MAP_WH;
-    k_lon = MILES_PER_DEGREE_LONGITUDE(params.map_ctr_lat) / params.map_height_miles * MAP_WH;
+    k_lon = MILES_PER_DEGREE_LONGITUDE(map_ctr_lat) / params.map_height_miles * MAP_WH;
 
-    x = MAP_XY_CTR + (lon - params.map_ctr_lon) * k_lon;
-    y = MAP_XY_CTR - (lat - params.map_ctr_lat) * k_lat;
+    x = MAP_XY_CTR + (lon - map_ctr_lon) * k_lon;
+    y = MAP_XY_CTR - (lat - map_ctr_lat) * k_lat;
 
     // xxx clean up
     x -= 750;
@@ -706,10 +770,10 @@ void cvt_xy_to_lat_lon(double x, double y, double *lat, double *lon)
     y += 750;
 
     k_lat = MILES_PER_DEGREE_LATITUDE / params.map_height_miles * MAP_WH;
-    k_lon = MILES_PER_DEGREE_LONGITUDE(params.map_ctr_lat) / params.map_height_miles * MAP_WH;
+    k_lon = MILES_PER_DEGREE_LONGITUDE(map_ctr_lat) / params.map_height_miles * MAP_WH;
 
-    *lon = (x - MAP_XY_CTR) / k_lon + params.map_ctr_lon;
-    *lat = -(y - MAP_XY_CTR) / k_lat + params.map_ctr_lat;
+    *lon = (x - MAP_XY_CTR) / k_lon + map_ctr_lon;
+    *lat = -(y - MAP_XY_CTR) / k_lat + map_ctr_lat;
 }
 
 // -----------------  DISPLAY COMPASS  ---------------------------------
@@ -924,8 +988,6 @@ char *heading_abbreviation(double heading)
 
 char *secs_to_hour_min_str(int secs)
 {
-    int hour = secs/3600;
-    int minute = (secs - 3600*hour) / 60;
     char *s;
 
     static char strs[4][50];
@@ -934,7 +996,7 @@ char *secs_to_hour_min_str(int secs)
     idx = (idx + 1) % 4;
     s = strs[idx];
 
-    sprintf(s, "%02d:%02d", hour, minute);
+    sprintf(s, "%02d:%02d:%02d", secs/3600, (secs%3600)/60, secs%60);
     return s;
 }
 
