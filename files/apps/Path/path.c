@@ -14,6 +14,11 @@
 // - improve throw away outliers
 // - add ReCenter capability
 
+// xxx
+// - bearing display is 0.000 m   should be mi.
+// - display red marker at start point
+// - when setting tgt the text overlays the heading abbreviation
+
 //
 // defines
 //
@@ -114,7 +119,7 @@ void calc_range_and_bearing(double lat1, double lon1, double lat2, double lon2, 
 
 void print_time_since_last_call(void);
 char *heading_abbreviation(double heading);
-char *secs_to_hour_min_str(int secs);
+char *secs_to_hms_str(int secs);
 char *double_to_str(double val);
 
 // -----------------  MAIN  ------------------------------------------
@@ -191,7 +196,9 @@ int main(int argc, char **argv)
 
 int init_params(void)
 {
-    // get the current lat/lon from the loc_hist2 file
+    int first_loc_secs;
+
+    // get the most recent lat/lon from the loc_hist2 file
     get_last_lat_lon_secs(&map_ctr_lat, &map_ctr_lon, NULL);
     if (map_ctr_lat == INVALID_NUMBER || map_ctr_lon == INVALID_NUMBER) {
         printf("E %s: failed to get current lat/lon\n", progname);
@@ -200,18 +207,26 @@ int init_params(void)
     }
     printf("I %s: cur lat/lon = %0.4f %0.4f\n", progname, map_ctr_lat, map_ctr_lon);
 
+    // get the time of the first loc sample 
+    get_first_lat_lon_secs(NULL, NULL, &first_loc_secs);
+    if (first_loc_secs == INVALID_NUMBER) {
+        printf("E %s: failed to get time of first loc sample\n", progname);
+        // xxx display error screen
+        return -1;
+    }
+
     // read the last_day param;
-    // if failed, or doesn't match lh2->last_day then
-    //   init params to default and return
+    // if doesn't match last_day that was previously initialized in main() then
+    //   init params to default
     // else
     //   read the params
     // endif
-    last_day = util_get_numeric_param(data_dir, "last_day", INVALID_NUMBER);
-    if (last_day != lh2->last_day) {
+    util_get_numeric_param(data_dir, "last_day", INVALID_NUMBER);
+    if (util_get_numeric_param(data_dir, "last_day", INVALID_NUMBER)!= last_day) {
         printf("I %s: setting params to default\n", progname);
-        params.last_day           = lh2->last_day;
-        params.track_start_secs   = 0;  // xxx use start and end of data
-        params.track_end_secs     = 86400 - 60;
+        params.last_day           = last_day;
+        params.track_start_secs   = first_loc_secs;
+        params.track_end_secs     = INVALID_NUMBER;
         params.map_height_miles   = 1.5;
         params.map_lock_north     = false;
         params.tgt_lat            = INVALID_NUMBER;
@@ -227,8 +242,8 @@ int init_params(void)
     } else {
         printf("I %s: reading params\n", progname);
         params.last_day         = util_get_numeric_param(data_dir, "last_day",         lh2->last_day);
-        params.track_start_secs = util_get_numeric_param(data_dir, "track_start_secs", 0);
-        params.track_end_secs   = util_get_numeric_param(data_dir, "track_end_secs",   86400-60);
+        params.track_start_secs = util_get_numeric_param(data_dir, "track_start_secs", first_loc_secs);
+        params.track_end_secs   = util_get_numeric_param(data_dir, "track_end_secs",   INVALID_NUMBER);
         params.map_height_miles = util_get_numeric_param(data_dir, "map_height_miles", 1.5);
         params.map_lock_north   = util_get_numeric_param(data_dir, "map_lock_north",   false);
         params.tgt_lat          = util_get_numeric_param(data_dir, "tgt_lat",          INVALID_NUMBER);
@@ -237,7 +252,8 @@ int init_params(void)
 
     // print params
     printf("I %s: params.last_day         = %d\n", progname, params.last_day);
-    printf("I %s: params.track_start/end  = %d %d secs\n", progname, params.track_start_secs, params.track_end_secs);
+    printf("I %s: params.track_start/end  = %d %d secs\n", 
+           progname, params.track_start_secs, params.track_end_secs);
     printf("I %s: params.map_height_miles = %0.4f\n", progname, params.map_height_miles);
     printf("I %s: params.map_lock_north   = %d\n", progname, params.map_lock_north);
     printf("I %s: params.tgt_lat/long     = %0.4f %0.4f\n", progname, params.tgt_lat, params.tgt_lon);
@@ -255,7 +271,7 @@ void display(void)
     double          distance_miles;
     double          map_width_miles;
     double          lat, lon;
-    int             start_secs, end_secs, cur_end_secs;
+    int             start_secs, end_secs;
     char            str[100];
     char           *err_str;
 
@@ -268,6 +284,7 @@ void display(void)
 
         // -----------------------------------------
         // if day has advanced then end program
+        // xxx or re-init
         // -----------------------------------------
         if (lh2->last_day != last_day) {
             printf("I %s: ending program because last_day has changed\n", progname);
@@ -279,22 +296,24 @@ void display(void)
         // draw location points to the map_texture
         // ---------------------------------------
 
+        // set render target to the map texture, and 
+        // clear the map_texture to COLOR_BLACK
         sdlx_set_render_target(map_texture);
         sdlx_clear_texture(map_texture, COLOR_BLACK);
 
-        // xxx check against first
+        // get start_secs and end_secs for call to display_loc_points
         start_secs = params.track_start_secs;
-
-        get_last_lat_lon_secs(NULL, NULL, &cur_end_secs);
-        if (params.track_end_secs == INVALID_NUMBER ||
-            params.track_end_secs > cur_end_secs)
-        {
-            end_secs = cur_end_secs;
+        if (params.track_end_secs == INVALID_NUMBER) {
+            get_last_lat_lon_secs(NULL, NULL, &end_secs);
+            // xxx what if end_secs is invalid here
         } else {
             end_secs = params.track_end_secs;
         }
 
+        // display the loc points to the map_texture
         display_loc_points(start_secs, end_secs, &distance_miles);
+
+        // restore render target
         sdlx_set_render_target(NULL);
 
         // ----------------------------------
@@ -434,23 +453,25 @@ void display(void)
 
         // 1: distance and average speed
         yloc = MAP_YB+ROW2Y(1);
-        sdlx_render_printf(0, yloc,
-                           "%s mi. %s mph", 
-                           double_to_str(distance_miles),
-                           double_to_str(distance_miles / ((end_secs - start_secs) / 3600.0)));
+        if (end_secs > start_secs) {
+            sdlx_render_printf(0, yloc,
+                               "%s mi. %s mph", 
+                               double_to_str(distance_miles),
+                               double_to_str(distance_miles / ((end_secs - start_secs) / 3600.0)));
+        }
 
         // 2: display time of track start and end, and register event to modify them
         yloc = MAP_YB+ROW2Y(2);
         loc = sdlx_render_printf_ex(0, yloc,
                                     FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
                                     "%s",
-                                    secs_to_hour_min_str(start_secs));
+                                    secs_to_hms_str(start_secs));
         sdlx_register_event(loc, EVID_START_SECS);
 
         loc = sdlx_render_printf_ex(COL2X(10), yloc,
                                     FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
                                     "%s",
-                                    secs_to_hour_min_str(end_secs));
+                                    secs_to_hms_str(end_secs));
         sdlx_register_event(loc, EVID_END_SECS);
 
         // 3.5: controls to set and clear target
@@ -538,6 +559,7 @@ void display(void)
             params.map_height_miles /= event.u.pinch.scale;
             if (params.map_height_miles < 0.0015) params.map_height_miles = 0.0015;
             if (params.map_height_miles > 4500) params.map_height_miles = 4500;
+            util_set_numeric_param(data_dir, "map_height_miles", params.map_height_miles);
             break;
         case EVID_MAP_LOCK_NORTH:
             params.map_lock_north = !params.map_lock_north;
@@ -551,6 +573,8 @@ void display(void)
             get_last_lat_lon_secs(NULL, NULL, &last_secs);
             
             // get user input for hours, minutes, seconds (minutes and seconds are optional)
+            // note: '.' is used instead of ':' because the Android numeric keypad
+            //       does not contain ':'  xxx is there a setting to adjust this?
             sprintf(dflt, "%02d.%02d.%02d", first_secs/3600, (first_secs%3600)/60, first_secs%60);
             s = sdlx_get_input_str("Start hh.mm.ss", true, dflt);
             input_hours = input_minutes = input_secs = 0;
@@ -567,27 +591,54 @@ void display(void)
                 secs = last_secs;
             }
 
-            // save secs in params
+            // save secs in params.track_start_secs
             params.track_start_secs = secs;
             util_set_numeric_param(data_dir, "track_start_secs", params.track_start_secs);
 
-            // xxx additional checking on the end secs
+            // sanitize params.track_end_secs
+            if (params.track_end_secs != INVALID_NUMBER &&
+                params.track_end_secs <= params.track_start_secs)
+            {
+                params.track_end_secs = INVALID_NUMBER;
+                util_set_numeric_param(data_dir, "track_end_secs", params.track_end_secs);
+            }
             break; }
         case EVID_END_SECS: {
-            // xxx same code as above
-            // xxx dont allow if out of range, just set to max
-            char *s, *p, dflt[50];
-            int cnt, hours, minutes;
-            get_current_hms(&hours, &minutes, NULL);
-            sprintf(dflt, "%02d:%02d", hours, minutes);
-            s = sdlx_get_input_str("End hh.mm", true, dflt);
-            if ((p = strchr(s, '.'))) *p = ':';
-            cnt = sscanf(s, "%d:%d", &hours, &minutes);
-            if (cnt == 1 && hours >= 0 && hours < 24) {
-                params.track_end_secs = hours*3600;
-            } else if (cnt == 2 && hours >= 0 && hours < 24 && minutes >= 0 && minutes < 60) {
-                params.track_end_secs = hours*3600 + minutes*60;
-            } 
+            char *s, dflt[50];
+            int cnt, first_secs, last_secs, input_hours, input_minutes, input_secs, secs;
+
+            // get time of first and last loc sample
+            get_first_lat_lon_secs(NULL, NULL, &first_secs);
+            get_last_lat_lon_secs(NULL, NULL, &last_secs);
+            
+            // get user input, either:
+            // . '-': params.track_end_secs will be set to INVALID_NUMBER, 
+            //        causing the display of loc points to be through the last
+            //        location sample
+            // . hours.minutes.seconds (minutes and seconds optional
+            // xxx instead default to current time?
+            sprintf(dflt, "%02d.%02d.%02d", last_secs/3600, (last_secs%3600)/60, last_secs%60);
+            s = sdlx_get_input_str("End hh.mm.ss or '-'", true, dflt);
+            if (s[0] == '-') {
+                params.track_end_secs = INVALID_NUMBER;
+                util_set_numeric_param(data_dir, "track_end_secs", params.track_end_secs);
+                break;
+            }
+            input_hours = input_minutes = input_secs = 0;
+            cnt = sscanf(s, "%d.%d.%d", &input_hours, &input_minutes, &input_secs);
+            if (cnt < 1 ) {
+                break;
+            }
+            secs = 3600 * input_hours + 60 * input_minutes + input_secs;
+
+            // sanitize secs value and then set params.track_end_secs 
+            if (secs <= params.track_start_secs) {
+                secs = INVALID_NUMBER;
+            } else if (secs > last_secs) {
+                secs = last_secs;
+            }
+            params.track_end_secs = secs;
+            util_set_numeric_param(data_dir, "track_end_secs", params.track_end_secs);
             break; }
         case EVID_SET_TARGET_ENABLE:
             // when double tap SetTgt, the target lat,lon is set to current lat,lon
@@ -986,7 +1037,7 @@ char *heading_abbreviation(double heading)
     }
 }
 
-char *secs_to_hour_min_str(int secs)
+char *secs_to_hms_str(int secs)
 {
     char *s;
 
