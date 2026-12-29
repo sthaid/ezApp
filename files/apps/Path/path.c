@@ -33,6 +33,7 @@
 #define EVID_SET_TARGET_ENABLE      4
 #define EVID_SET_TARGET_SELECTION   5
 #define EVID_CLR_TARGET             6
+#define EVID_SET_MAP_CTR_ENABLE     7
 
 // the map width and height must be the same to support map rotation
 #define MAP_WH     1500            // map width and height
@@ -84,14 +85,15 @@ params_t                params;
 
 double                  map_ctr_lat;
 double                  map_ctr_lon;
+bool                    map_ctr_enabled;
+bool                    map_tgt_set_enabled;
+
 double                  mag_decl;
 double                  map_heading;
 
 int                     last_day; // xxx how is this used
 loc_hist2_t            *lh2;
 struct loc_hist2_day_s *lh2d;
-
-bool                    tgt_set_enabled;
 
 //
 // prototypes
@@ -141,8 +143,9 @@ int main(int argc, char **argv)
     data_dir = argv[1];
     printf("I %s: starting, data_dir=%s\n", progname, data_dir);
 
-    // get magnetic declination
+    // init misc variables
     mag_decl = get_mag_decl();
+    map_ctr_enabled = true;
 
     // map the location history file
     lh2 = util_map_file("svcs/Location", LOC_HIST2_FILENAME, sizeof(loc_hist2_t), false, NULL);
@@ -301,6 +304,12 @@ void display(void)
         sdlx_set_render_target(map_texture);
         sdlx_clear_texture(map_texture, COLOR_BLACK);
 
+        // if map centering is enabled then update the map_ctr_lat/lon
+        // to be the lat/lon of the last loc
+        if (params.track_end_secs == INVALID_NUMBER && map_ctr_enabled) {
+            get_last_lat_lon_secs(&map_ctr_lat, &map_ctr_lon, &end_secs);
+        }
+
         // get start_secs and end_secs for call to display_loc_points
         start_secs = params.track_start_secs;
         if (params.track_end_secs == INVALID_NUMBER) {
@@ -425,18 +434,26 @@ void display(void)
 
         // if set tgt is enabled then display message on map
         // describing how to set the target location
-        if (tgt_set_enabled) {
+        if (map_tgt_set_enabled) {
             sdlx_render_printf_ex(sdlx_win_width/2, MAP_YB-3*sdlx_char_height(FONT_SMALL),
                                   FONT_SMALL, COLOR_WHITE, FLAG_X_CTR,
                                   "%s",
                                   "Tap map to set target or\ntap SetTgt again to use\ncurrent location.");
         }
 
+        // if map_ctr_enabled is false then register event to enable map centering
+        if (!map_ctr_enabled) {
+            loc = sdlx_render_printf_ex(COL2X(0), MAP_YB-sdlx_char_height_dflt,
+                                        FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
+                                        "ReCtr");
+            sdlx_register_event(loc, EVID_SET_MAP_CTR_ENABLE);
+        }
+
         // draw border around the map display area;
         // display the border in COLOR_LIGHT_BLUE when target set is enabled
         // xxx maybe always use same color
         sdlx_render_rect(0, 0, sdlx_win_width, MAP_WH, MAP_BORDER, 
-                         tgt_set_enabled ? COLOR_LIGHT_BLUE : COLOR_GREEN);
+                         map_tgt_set_enabled ? COLOR_LIGHT_BLUE : COLOR_GREEN);
 
         // ---------------------------------
         // display the control & status area
@@ -499,7 +516,7 @@ void display(void)
 
         // if set target is enabled then register for EVID_SET_TARGET_SELECTION
         // anywhere on the map display area
-        if (tgt_set_enabled) {
+        if (map_tgt_set_enabled) {
             dest.x = 0;
             dest.y = 0;
             dest.w = sdlx_win_width;
@@ -508,7 +525,7 @@ void display(void)
         }
 
         // register events to pan and zoom the map
-        if (!tgt_set_enabled) {
+        if (!map_tgt_set_enabled) {
             sdlx_register_event(NULL, EVID_PINCH);
             sdlx_register_event(NULL, EVID_MOTION);
             reg_event_show_readme_file();
@@ -553,6 +570,7 @@ void display(void)
             map_ctr_lon -= xrel * 
                            (params.map_height_miles / MAP_WH) / 
                            MILES_PER_DEGREE_LONGITUDE(map_ctr_lat);
+            map_ctr_enabled = false;
             break; }
         case EVID_PINCH:
             if (event.u.pinch.scale == 0) break;
@@ -642,22 +660,25 @@ void display(void)
             break; }
         case EVID_SET_TARGET_ENABLE:
             // when double tap SetTgt, the target lat,lon is set to current lat,lon
-            if (tgt_set_enabled) {
-                tgt_set_enabled = false;
+            if (map_tgt_set_enabled) {
+                map_tgt_set_enabled = false;
                 get_last_lat_lon_secs(&params.tgt_lat, &params.tgt_lon, NULL);
             } else {
-                tgt_set_enabled = true;
+                map_tgt_set_enabled = true;
                 params.tgt_lat = params.tgt_lon = INVALID_NUMBER;
             }
             break;
         case EVID_SET_TARGET_SELECTION: {
-            tgt_set_enabled = false;
+            map_tgt_set_enabled = false;
             cvt_xy_to_lat_lon(event.u.select.x, event.u.select.y, &params.tgt_lat, &params.tgt_lon);
             // xxx all places a param is changed, need to set the param to te file
             break; }
         case EVID_CLR_TARGET:
-            tgt_set_enabled = false;
+            map_tgt_set_enabled = false;
             params.tgt_lat = params.tgt_lon = INVALID_NUMBER;
+            break;
+        case EVID_SET_MAP_CTR_ENABLE:
+            map_ctr_enabled = true;
             break;
         case EVID_QUIT:
             end_program = true;
