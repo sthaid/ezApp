@@ -445,14 +445,6 @@ void display(void)
                                   "Tap map to set target or\ntap SetTgt again to use\ncurrent location.");
         }
 
-        // if map_ctr_enabled is false then register event to enable map centering
-        if (!map_ctr_enabled && !map_tgt_set_enabled) {
-            loc = sdlx_render_printf_ex(COL2X(0), MAP_YB-sdlx_char_height_dflt,
-                                        FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
-                                        "ReCtr");
-            sdlx_register_event(loc, EVID_SET_MAP_CTR_ENABLE);
-        }
-
         // draw border around the map display area;
         sdlx_render_rect(0, 0, sdlx_win_width, MAP_WH, MAP_BORDER, COLOR_GREEN);
 
@@ -530,6 +522,14 @@ void display(void)
             sdlx_register_event(NULL, EVID_PINCH);
             sdlx_register_event(NULL, EVID_MOTION);
             reg_event_show_readme_file();
+        }
+
+        // if map_ctr_enabled is false then register event to enable map centering
+        if (!map_ctr_enabled) {
+            loc = sdlx_render_printf_ex(COL2X(0), MAP_YB-sdlx_char_height_dflt,
+                                        FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
+                                        "ReCtr");
+            sdlx_register_event(loc, EVID_SET_MAP_CTR_ENABLE);
         }
 
         // register EVID_QUIT in the control events region
