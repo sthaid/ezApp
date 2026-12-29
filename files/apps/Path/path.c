@@ -11,13 +11,11 @@
 #include "svcs/Location/location.h"
 
 // xxx 
-// - improve throw away outliers
-// - add ReCenter capability
-
-// xxx
+// - display red marker at start point                                yyy
+// - when setting tgt the text overlays the heading abbreviation      yyy
+// - improve throw away outliers, in Location svc
 // - bearing display is 0.000 m   should be mi.
-// - display red marker at start point
-// - when setting tgt the text overlays the heading abbreviation
+// - all places a param is changed, need to set the param to te file
 
 //
 // defines
@@ -91,7 +89,7 @@ bool                    map_tgt_set_enabled;
 double                  mag_decl;
 double                  map_heading;
 
-int                     last_day; // xxx how is this used
+int                     last_day;
 loc_hist2_t            *lh2;
 struct loc_hist2_day_s *lh2d;
 
@@ -283,11 +281,15 @@ void display(void)
 
     while (!end_program) {
         //print_time_since_last_call();
-        err_str = NULL;  // xxx comment
+
+        // -----------------------------------------
+        // clear the err_str
+        // -----------------------------------------
+
+        err_str = NULL;
 
         // -----------------------------------------
         // if day has advanced then end program
-        // xxx or re-init
         // -----------------------------------------
         if (lh2->last_day != last_day) {
             printf("I %s: ending program because last_day has changed\n", progname);
@@ -306,6 +308,7 @@ void display(void)
 
         // if map centering is enabled then update the map_ctr_lat/lon
         // to be the lat/lon of the last loc
+        // xxx don't want test for track_end_secs here
         if (params.track_end_secs == INVALID_NUMBER && map_ctr_enabled) {
             get_last_lat_lon_secs(&map_ctr_lat, &map_ctr_lon, &end_secs);
         }
@@ -435,14 +438,15 @@ void display(void)
         // if set tgt is enabled then display message on map
         // describing how to set the target location
         if (map_tgt_set_enabled) {
-            sdlx_render_printf_ex(sdlx_win_width/2, MAP_YB-3*sdlx_char_height(FONT_SMALL),
+            sdlx_render_printf_ex(sdlx_win_width/2, 
+                                  MAP_YB-3*sdlx_char_height(FONT_SMALL) - sdlx_char_height_dflt,
                                   FONT_SMALL, COLOR_WHITE, FLAG_X_CTR,
                                   "%s",
                                   "Tap map to set target or\ntap SetTgt again to use\ncurrent location.");
         }
 
         // if map_ctr_enabled is false then register event to enable map centering
-        if (!map_ctr_enabled) {
+        if (!map_ctr_enabled && !map_tgt_set_enabled) {
             loc = sdlx_render_printf_ex(COL2X(0), MAP_YB-sdlx_char_height_dflt,
                                         FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
                                         "ReCtr");
@@ -450,10 +454,7 @@ void display(void)
         }
 
         // draw border around the map display area;
-        // display the border in COLOR_LIGHT_BLUE when target set is enabled
-        // xxx maybe always use same color
-        sdlx_render_rect(0, 0, sdlx_win_width, MAP_WH, MAP_BORDER, 
-                         map_tgt_set_enabled ? COLOR_LIGHT_BLUE : COLOR_GREEN);
+        sdlx_render_rect(0, 0, sdlx_win_width, MAP_WH, MAP_BORDER, COLOR_GREEN);
 
         // ---------------------------------
         // display the control & status area
@@ -593,6 +594,7 @@ void display(void)
             // get user input for hours, minutes, seconds (minutes and seconds are optional)
             // note: '.' is used instead of ':' because the Android numeric keypad
             //       does not contain ':'  xxx is there a setting to adjust this?
+            //                             xxx maybe use TYPE_CLASS_DATETIME
             sprintf(dflt, "%02d.%02d.%02d", first_secs/3600, (first_secs%3600)/60, first_secs%60);
             s = sdlx_get_input_str("Start hh.mm.ss", true, dflt);
             input_hours = input_minutes = input_secs = 0;
@@ -634,7 +636,6 @@ void display(void)
             //        causing the display of loc points to be through the last
             //        location sample
             // . hours.minutes.seconds (minutes and seconds optional
-            // xxx instead default to current time?
             sprintf(dflt, "%02d.%02d.%02d", last_secs/3600, (last_secs%3600)/60, last_secs%60);
             s = sdlx_get_input_str("End hh.mm.ss or '-'", true, dflt);
             if (s[0] == '-') {
@@ -671,7 +672,6 @@ void display(void)
         case EVID_SET_TARGET_SELECTION: {
             map_tgt_set_enabled = false;
             cvt_xy_to_lat_lon(event.u.select.x, event.u.select.y, &params.tgt_lat, &params.tgt_lon);
-            // xxx all places a param is changed, need to set the param to te file
             break; }
         case EVID_CLR_TARGET:
             map_tgt_set_enabled = false;
@@ -799,7 +799,6 @@ void display_map_mark(double lat, double lon, sdlx_color_t color)
     }
 }
 
-// xxx check this
 void cvt_lat_lon_to_xy(double lat, double lon, int *x_arg, int *y_arg, bool *xy_on_map_display)
 {
     double k_lat, k_lon, x, y, x1, y1;
@@ -810,7 +809,6 @@ void cvt_lat_lon_to_xy(double lat, double lon, int *x_arg, int *y_arg, bool *xy_
     x = MAP_XY_CTR + (lon - map_ctr_lon) * k_lon;
     y = MAP_XY_CTR - (lat - map_ctr_lat) * k_lat;
 
-    // xxx clean up
     x -= 750;
     y -= 750;
     x1 = x * cosd(-map_heading) - y * sind(-map_heading);
@@ -986,7 +984,7 @@ double to_degrees(double radians) {
 void calc_range_and_bearing(double lat1, double lon1, double lat2, double lon2, double *range_miles, double *bearing_deg) 
 {
     // Convert inputs to radians
-    double r_lat1 = to_radians(lat1);  // xxx use my macros for this
+    double r_lat1 = to_radians(lat1);
     double r_lon1 = to_radians(lon1);
     double r_lat2 = to_radians(lat2);
     double r_lon2 = to_radians(lon2);
