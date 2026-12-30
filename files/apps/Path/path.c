@@ -495,8 +495,9 @@ void display(void)
 
         loc = sdlx_render_printf_ex(COL2X(10), yloc,
                                     FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
-                                    "%s",
-                                    secs_to_hms_str(end_secs));
+                                    "%s%s",
+                                    secs_to_hms_str(end_secs),
+                                    params.track_end_secs == INVALID_NUMBER ? " *" : "");
         sdlx_register_event(loc, EVID_END_SECS);
 
         // 3.5: controls to set and clear target
@@ -668,12 +669,12 @@ void display(void)
 
             // set params.track_end_secs to sanitized value
             if (secs <= params.track_start_secs) {
-                params.track_end_secs = INVALID_NUMBER;
-                util_set_numeric_param(data_dir, "track_end_secs", params.track_end_secs);
+                secs = INVALID_NUMBER;
             } else if (secs > last_secs) {
-                params.track_end_secs = last_secs;
-                util_set_numeric_param(data_dir, "track_end_secs", params.track_end_secs);
+                secs = last_secs;
             }
+            params.track_end_secs = secs;;
+            util_set_numeric_param(data_dir, "track_end_secs", params.track_end_secs);
             break; }
         case EVID_SET_TARGET_ENABLE:
             // when double tap SetTgt, the target lat,lon is set to current lat,lon
