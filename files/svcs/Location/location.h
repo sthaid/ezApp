@@ -48,7 +48,7 @@ typedef struct {
             int    pad;
             double latitude;
             double longitude;
-            double distance;        // meters
+            double distance_meters;
             double reserved2[4];
         } loc[MAX_LH2_LOC];
     } day[MAX_LH2_DAY];

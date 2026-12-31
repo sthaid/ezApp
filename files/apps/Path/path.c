@@ -2,19 +2,23 @@
 #include <stdbool.h>
 #include <math.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <sdlx.h>
 #include <utils.h>
-#include <profile.h>
 
 #include "lib/lib.h"
 #include "svcs/Location/location.h"
 
 // xxx 
-// - display red marker at start point                                yyy
-//     display purple of tgt matches start point  (BLUE + RED) ??
-// - display indicator when end time is tracking data
+// - tapping without motion causes ReCtr to appear
 // - improve throw away outliers, in Location svc
+
+// xxx done, retest these on Android
+// - check timing prints on Android
+// - display red marker at start point 
+// - selecting start time should be current time
+// - bearing is flashing negative number
 // - bearing display is 0.000 m   should be mi.
 
 //
@@ -99,13 +103,15 @@ struct loc_hist2_day_s *lh2d;
 // prototypes
 //
 
-int initialize(void);
+int initialize(char *err_str);
 void cleanup(void);
+void display_error(char *err_str);
 
 void display(void);
-void display_loc_points(int start_secs, int end_secs, 
-                        double *track_end_lat, double *track_end_lon,
-                        double *track_length_miles);
+void display_track(int start_secs, int end_secs, 
+                   double *track_start_lat, double *track_start_lon,
+                   double *track_end_lat, double *track_end_lon,
+                   double *track_length_miles);
 void display_map_mark(double lat, double lon, sdlx_color_t color);
 void cvt_lat_lon_to_xy(double lat, double lon, int *x, int *y, bool *xy_on_map_display);
 void cvt_xy_to_lat_lon(double x, double y, double *lat, double *lon);
@@ -124,11 +130,13 @@ void print_time_since_last_call(void);
 char *heading_abbreviation(double heading);
 char *secs_to_hms_str(int secs);
 char *double_to_str(double val);
+double sanitize_angle(double angle);
 
 // -----------------  MAIN  ------------------------------------------
 
 int main(int argc, char **argv)
 {
+    char err_str[200];
     int rc;
 
     // save args
@@ -141,10 +149,10 @@ int main(int argc, char **argv)
     printf("I %s: starting, data_dir=%s\n", progname, data_dir);
 
     // initialize
-    rc = initialize();
+    rc = initialize(err_str);
     if (rc != 0) {
-        // xxx display error screen briefly
-        printf("E %s: failed to initialize\n", progname);
+        printf("E %s: initialize failed '%s'\n", progname, err_str);
+        display_error(err_str);
         cleanup();
         return 1;
     }
@@ -160,8 +168,11 @@ int main(int argc, char **argv)
     return 0;
 }
 
-int initialize(void)
+int initialize(char *err_str)
 {
+    // preset err_str
+    sprintf(err_str, "%s", "no error");
+
     // init magnetic declination
     mag_decl = get_mag_decl();
 
@@ -175,7 +186,7 @@ int initialize(void)
     // map the location history file
     lh2 = util_map_file("svcs/Location", LOC_HIST2_FILENAME, sizeof(loc_hist2_t), false, NULL);
     if (lh2 == NULL) {
-        printf("E: %s failed to map %s\n", progname, LOC_HIST2_FILENAME);
+        sprintf(err_str, "failed to map %s", LOC_HIST2_FILENAME);
         return -1;
     }
 
@@ -187,7 +198,7 @@ int initialize(void)
 
     // must have at least one loc sample
     if (lh2d->max_loc < 1) {
-        printf("E %s: must have at least one loc sample\n", progname);
+        sprintf(err_str, "no loc data");
         return -1;
     }
 
@@ -269,7 +280,7 @@ int initialize(void)
             }
         }
         if (!found) {
-            printf("E %s: loc for track_end_secs not found\n", progname);
+            sprintf(err_str, "loc for track_end_secs not found");
             return -1;
         }
         map_ctr_lat = lh2d->loc[i].latitude;
@@ -288,6 +299,25 @@ void cleanup(void)
     display_bearing_cleanup();
 }
 
+void display_error(char *err_str)
+{
+    sdlx_event_t event;
+
+    while (true) {
+        sdlx_display_init(COLOR_BLACK, PORTRAIT);
+        sdlx_render_printf_ex(sdlx_win_width/2, sdlx_win_height/2, 
+                              FONT_NORMAL, COLOR_WHITE, 1000 | FLAG_XY_CTR,
+                              "%s", err_str);
+        sdlx_register_control_events(0, NULL, 0, NULL, EVID_QUIT, "X");
+        sdlx_display_present();
+
+        sdlx_get_event(-1, &event);
+        if (event.event_id == EVID_QUIT) {
+            break;
+        }
+    }
+}
+
 // -----------------  DISPLAY HANDLER  --------------------
 
 void display(void)
@@ -296,7 +326,9 @@ void display(void)
     sdlx_event_t    event;
     sdlx_loc_t      dest, *loc;
     double          mag_heading, true_heading;
-    double          track_end_lat, track_end_lon, track_length_miles;
+    double          track_start_lat, track_start_lon;
+    double          track_end_lat, track_end_lon;
+    double          track_length_miles;
     double          map_width_miles;
     int             start_secs, end_secs;
     char            str[100];
@@ -306,7 +338,7 @@ void display(void)
     map_texture = sdlx_create_texture(MAP_WH,MAP_WH);
 
     while (!end_program) {
-        //print_time_since_last_call();
+        print_time_since_last_call();
 
         // -----------------------------------------
         // clear the err_str
@@ -332,7 +364,7 @@ void display(void)
         sdlx_set_render_target(map_texture);
         sdlx_clear_texture(map_texture, COLOR_BLACK);
 
-        // get start_secs and end_secs for call to display_loc_points
+        // get start_secs and end_secs for call to display_track
         start_secs = params.track_start_secs;
         if (params.track_end_secs == INVALID_NUMBER) {
             end_secs = LAST_LOC_SECS;
@@ -341,9 +373,20 @@ void display(void)
         }
 
         // display the loc points to the map_texture
-        display_loc_points(start_secs, end_secs, &track_end_lat, &track_end_lon, &track_length_miles);
-        //printf("xxx %f %f\n", track_end_lat, track_end_lon);
-        // xxx error if dont have track end
+        display_track(start_secs, end_secs, 
+                      &track_start_lat, &track_start_lon,
+                      &track_end_lat, &track_end_lon, 
+                      &track_length_miles);
+        if (track_start_lat == INVALID_NUMBER ||
+            track_start_lon == INVALID_NUMBER ||
+            track_end_lat == INVALID_NUMBER ||
+            track_end_lon == INVALID_NUMBER ||
+            track_length_miles == INVALID_NUMBER)
+        {
+            display_error("failed to display track");
+            end_program = true;
+            break;
+        }
 
         // if map centering is enabled then set the map center to the location at end of track
         if (map_ctr_enabled) {
@@ -434,7 +477,8 @@ void display(void)
         // display compass on the map
         display_compass(true_heading);
 
-        // display mark on map at last location of the track
+        // display mark on map at start and end locations of the track
+        display_map_mark(track_start_lat, track_start_lon, COLOR_RED);
         display_map_mark(track_end_lat, track_end_lon, COLOR_WHITE);
 
         // if target has been set then ...
@@ -447,7 +491,7 @@ void display(void)
             calc_range_and_bearing(track_end_lat, track_end_lon,
                                    params.tgt_lat, params.tgt_lon, 
                                    &range_miles, &bearing_deg);
-            display_bearing(range_miles, bearing_deg-true_heading);
+            display_bearing(range_miles, sanitize_angle(bearing_deg-true_heading));
         }
 
         // if set tgt is enabled then display message on map
@@ -558,12 +602,12 @@ void display(void)
         sdlx_display_present();
 
         // --------------------------------------------------------------------------------
-        // wait for event, with 50 ms timeout; 
+        // wait for event, with 20 ms timeout; 
         // the short timeout is needed because the displayed map depends on device heading,
         // and because the compass needs to be periodically updated
         // --------------------------------------------------------------------------------
 
-        sdlx_get_event(50000, &event);
+        sdlx_get_event(20000, &event);
         if (event.event_id == -1) {
             continue;
         }
@@ -603,6 +647,10 @@ void display(void)
         case EVID_START_SECS: {
             char *s, dflt[50];
             int cnt, first_secs, last_secs, input_hours, input_minutes, input_secs, secs;
+            int now_hour, now_minute, now_sec;
+
+            // get time now
+            get_current_hms(&now_hour, &now_minute, &now_sec);
 
             // get time of first and last loc sample
             first_secs = FIRST_LOC_SECS;
@@ -612,7 +660,7 @@ void display(void)
             // note: '.' is used instead of ':' because the Android numeric keypad
             //       does not contain ':'  xxx is there a setting to adjust this?
             //                             xxx maybe use TYPE_CLASS_DATETIME
-            sprintf(dflt, "%02d.%02d.%02d", first_secs/3600, (first_secs%3600)/60, first_secs%60);
+            sprintf(dflt, "%02d.%02d.%02d", now_hour, now_minute, now_sec);
             s = sdlx_get_input_str("Start hh.mm.ss", true, dflt);
             input_hours = input_minutes = input_secs = 0;
             cnt = sscanf(s, "%d.%d.%d", &input_hours, &input_minutes, &input_secs);
@@ -643,6 +691,10 @@ void display(void)
         case EVID_END_SECS: {
             char *s, dflt[50];
             int cnt, first_secs, last_secs, input_hours, input_minutes, input_secs, secs;
+            int now_hour, now_minute, now_sec;
+
+            // get time now
+            get_current_hms(&now_hour, &now_minute, &now_sec);
 
             // get time of first and last loc sample
             first_secs = FIRST_LOC_SECS;
@@ -653,7 +705,7 @@ void display(void)
             //        causing the display of loc points to be through the last
             //        location sample
             // . hours.minutes.seconds (minutes and seconds optional
-            sprintf(dflt, "%02d.%02d.%02d", last_secs/3600, (last_secs%3600)/60, last_secs%60);
+            sprintf(dflt, "%02d.%02d.%02d", now_hour, now_minute, now_sec);
             s = sdlx_get_input_str("End hh.mm.ss or '-'", true, dflt);
             if (s[0] == '-') {
                 params.track_end_secs = INVALID_NUMBER;
@@ -717,17 +769,19 @@ void display(void)
     sdlx_destroy_texture(map_texture);
 }
 
-void display_loc_points(int start_secs, int end_secs, 
-                        double *track_end_lat, double *track_end_lon,
-                        double *track_length_miles)
+void display_track(int start_secs, int end_secs, 
+                   double *track_start_lat, double *track_start_lon,
+                   double *track_end_lat, double *track_end_lon,
+                   double *track_length_miles)
 {
     int          i, x, y, n, tmp_secs, secs, wvlen;
-    double       k_lat, k_lon, dist;
+    double       k_lat, k_lon, dist_m;
     sdlx_point_t points[MAX_LH2_LOC];
     sdlx_color_t colors[MAX_LH2_LOC];
     int          span_secs, span_wvlen;
     long         time_execution_usec;
 
+    *track_start_lat = *track_start_lon = INVALID_NUMBER;
     *track_end_lat = *track_end_lon = INVALID_NUMBER;
     *track_length_miles = INVALID_NUMBER;
 
@@ -749,7 +803,7 @@ void display_loc_points(int start_secs, int end_secs,
 
     n = 0;
     secs = 0;
-    dist = 0;
+    dist_m = 0;
 
     for (i = 0; i < lh2d->max_loc; i++) {
         tmp_secs = lh2d->loc[i].secs;
@@ -760,8 +814,13 @@ void display_loc_points(int start_secs, int end_secs,
             break;
         }
 
+        if (*track_start_lat == INVALID_NUMBER) {
+            *track_start_lat = lh2d->loc[i].latitude;
+            *track_start_lon = lh2d->loc[i].longitude;
+        }
+
         secs = tmp_secs;
-        dist += lh2d->loc[i].distance;
+        dist_m += lh2d->loc[i].distance_meters;
 
         x = MAP_XY_CTR + (lh2d->loc[i].longitude - map_ctr_lon) * k_lon;
         if (x < 0 || x > MAP_WH) {
@@ -782,14 +841,19 @@ void display_loc_points(int start_secs, int end_secs,
         if (n == MAX_LH2_LOC) break;
     }
 
-    *track_length_miles = dist * METERS_TO_MILES;
+    *track_length_miles = dist_m * METERS_TO_MILES;
     *track_end_lat = (i < lh2d->max_loc ? lh2d->loc[i].latitude  : LAST_LOC_LAT);
     *track_end_lon = (i < lh2d->max_loc ? lh2d->loc[i].longitude : LAST_LOC_LON);
 
     sdlx_render_points(points, n, colors, 0, NULL, MAX_POINT_SIZE);
 
-    // print the duration of this routine xxx retest
-    //printf("duration = %ld ms\n", (util_microsec_timer() - time_execution_usec) / 1000);
+    // print the duration of this routine
+    static int print_count;
+    if (++print_count == 50) {
+        printf("I %s: display_track duration = %ld ms\n", 
+               progname, (util_microsec_timer() - time_execution_usec) / 1000);
+        print_count = 0;
+    }
 }
 
 void display_map_mark(double lat, double lon, sdlx_color_t color)
@@ -968,7 +1032,7 @@ void display_bearing(double range, double bearing)
                                 bearing,        // rotation angle
                                 NULL,           // rotate about dest rect center
                                 FLIP_NONE);
-    x = BEARING_XL - 40;
+    x = BEARING_XL - 70;
     y = BEARING_YT + 2 * BEARING_RADIUS;
     sdlx_render_printf_ex(x, y, FONT_SMALL, COLOR_WHITE, FLAG_NONE, "%s mi.", double_to_str(range));
     y += sdlx_char_height(FONT_SMALL);
@@ -1022,6 +1086,7 @@ void calc_range_and_bearing(double lat1, double lon1, double lat2, double lon2, 
 void print_time_since_last_call(void)
 {
     static long tlast;
+    static int print_count;
     long tnow;
 
     tnow = util_microsec_timer();
@@ -1031,8 +1096,11 @@ void print_time_since_last_call(void)
         return;
     }
 
-    printf("I %s: time since last call = %ld ms\n",
-           progname, (tnow - tlast) / 1000);
+    if (++print_count == 50) {
+        printf("I %s: time since last call = %ld ms\n",
+               progname, (tnow - tlast) / 1000);
+        print_count = 0;
+    }
 
     tlast = tnow;
 }
@@ -1094,5 +1162,16 @@ char *double_to_str(double val)
     idx = (idx + 1) % 4;
 
     return util_double_to_str(val, 0, precision, s, 20);
+}
+
+double sanitize_angle(double angle)
+{
+    while (angle >= 360) {
+        angle -= 360;
+    }
+    while (angle < 0) {
+        angle += 360;
+    }
+    return angle;
 }
 

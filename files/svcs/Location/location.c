@@ -17,7 +17,6 @@
 
 // defines
 #define CREATE_IF_NEEDED true
-#define INTERVAL_SECS    10
 
 // variables
 loc_hist_t  *loc_hist;
@@ -83,8 +82,8 @@ int main(int argc, char **argv)
 
     // service runtime loop
     while (!end_program) {
-        // wait for req or timeout at INTERVAL_SECS
-        rc = svc_wait_for_req(progname, &req, INTERVAL_SECS);
+        // wait for req or timeout with 2 sec timeout
+        rc = svc_wait_for_req(progname, &req, 2);
 
         // if req was received then
         //   process the req
@@ -106,6 +105,8 @@ int main(int argc, char **argv)
     return 0;
 }
 
+// xxx deleted *.dat, but Location svc did not restart cleanly after that
+
 // -----------------  PERIODIC PROCESSSING  -------------------------
 
 void periodic_processing(void)
@@ -113,8 +114,9 @@ void periodic_processing(void)
     char            city[MAX_NAME];
     char            state[MAX_NAME];
     util_location_t loc;
-    double          timestamp_sec, distance_meters;
-    bool            is_outlier;
+    //double          timestamp_sec
+    double          distance_meters = 0;  // xxx need to set this
+    //bool            is_outlier;
 
     static long     last_time_us = INVALID_NUMBER;
 
@@ -138,12 +140,30 @@ void periodic_processing(void)
         return;
     }
 
-    // skip duplicate/stale fix if timestamp has not changed
-    if (loc.time_us != INVALID_NUMBER && loc.time_us == last_time_us) {
+    if (loc.time_us == INVALID_NUMBER ||
+        loc.latitude == INVALID_NUMBER ||
+        loc.longitude == INVALID_NUMBER ||
+        loc.accuracy_m == INVALID_NUMBER)
+    {
+        printf("I %s: invalid location data\n", progname);
         return;
     }
+
+    if (loc.time_us == last_time_us) {
+        printf("I %s: timestamp has not changed\n", progname);
+        return;
+    }
+
+    if (loc.accuracy_m <= 0 || loc.accuracy_m > 25.0) {
+        printf("I %s: accuracy_m %0.1f out of range\n", progname, loc.accuracy_m);
+        return;
+    }
+
     last_time_us = loc.time_us;
 
+    printf("I %s: accuracy_m = %0.3f\n", progname, loc.accuracy_m);
+
+#if 0
     // filter outliers using actual fix timestamp
     timestamp_sec = (loc.time_us != INVALID_NUMBER) ? (loc.time_us / 1000000.0) : (util_microsec_timer() / 1000000.0);
     is_outlier = filter_fused_location(loc.latitude, loc.longitude, timestamp_sec, &distance_meters);
@@ -151,6 +171,7 @@ void periodic_processing(void)
         printf("E %s: discarding outlier %0.3f %0.3f\n", progname, loc.latitude, loc.longitude);
         return;
     }
+#endif
 
     // update loc_hist file ...
     // - find location in database that is closest to current lat/long;
@@ -381,7 +402,7 @@ void add_entry_to_loc_hist2(double latitude, double longitude, double distance_m
         lh2d->loc[lh2d->max_loc].latitude = latitude;
         lh2d->loc[lh2d->max_loc].longitude = longitude;
 
-        lh2d->loc[lh2d->max_loc].distance = distance_meters;
+        lh2d->loc[lh2d->max_loc].distance_meters = distance_meters;
 
         //printf("I %s: distance_meters=%0.3f\n", progname, distance_meters);
 
