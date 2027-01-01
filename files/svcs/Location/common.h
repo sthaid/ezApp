@@ -20,4 +20,7 @@ void find_closest_loc_data(
             double *actual_latitude, double *actual_longitude);
 int download_country_loc_data(char *id);
 
+// routines provided in outlier.c 
+bool is_loc_data_an_outlier(util_location_t *new_loc);
+
 #endif

@@ -111,14 +111,9 @@ int main(int argc, char **argv)
 
 void periodic_processing(void)
 {
-    char            city[MAX_NAME];
-    char            state[MAX_NAME];
-    util_location_t loc;
-    //double          timestamp_sec
-    double          distance_meters = 0;  // xxx need to set this
-    //bool            is_outlier;
+    util_location_t new_loc;
 
-    static long     last_time_us = INVALID_NUMBER;
+    static util_location_t last_valid_loc;
 
 #if 0
     // print interval since last call
@@ -136,54 +131,71 @@ void periodic_processing(void)
     }
 
     // get current location
-    if (util_get_location(&loc) != 0) {
+    if (util_get_location(&new_loc) != 0) {
         return;
     }
 
-    if (loc.time_us == INVALID_NUMBER ||
-        loc.latitude == INVALID_NUMBER ||
-        loc.longitude == INVALID_NUMBER ||
-        loc.accuracy_m == INVALID_NUMBER)
+    // if new loc data is invalid then return
+    if (new_loc.time_us == INVALID_NUMBER ||
+        new_loc.latitude == INVALID_NUMBER ||
+        new_loc.longitude == INVALID_NUMBER ||
+        new_loc.accuracy_m == INVALID_NUMBER)
     {
-        printf("I %s: invalid location data\n", progname);
+        printf("E %s: invalid new_loc data\n", progname);
         return;
     }
 
-    if (loc.time_us == last_time_us) {
+    // if new loc data has same time stamp as the last valid loc data then return
+    if (new_loc.time_us == last_valid_loc.time_us) {
         printf("I %s: timestamp has not changed\n", progname);
         return;
     }
 
-    if (loc.accuracy_m <= 0 || loc.accuracy_m > 25.0) {
-        printf("I %s: accuracy_m %0.1f out of range\n", progname, loc.accuracy_m);
+    // if new loc data is an outlier then return
+    if (is_loc_data_an_outlier(&new_loc)) {
+        printf("I %s: new loc data is an outlier\n", progname);
         return;
     }
 
-    last_time_us = loc.time_us;
-
-    printf("I %s: accuracy_m = %0.3f\n", progname, loc.accuracy_m);
-
-#if 0
-    // filter outliers using actual fix timestamp
-    timestamp_sec = (loc.time_us != INVALID_NUMBER) ? (loc.time_us / 1000000.0) : (util_microsec_timer() / 1000000.0);
-    is_outlier = filter_fused_location(loc.latitude, loc.longitude, timestamp_sec, &distance_meters);
-    if (is_outlier) {
-        printf("E %s: discarding outlier %0.3f %0.3f\n", progname, loc.latitude, loc.longitude);
+    // if last_valid_loc has not yet been initialized then
+    // initialize last_valid_loc and return
+    if (last_valid_loc.time_us == 0) {
+        last_valid_loc = new_loc;
         return;
     }
-#endif
+
+    // ----------------------------------------------------
+    // new loc data is valid, process the new loc data ...
+    // ----------------------------------------------------
+
+    // determine distance from the last_valid_loc to new_loc
+    double ns_dist, ew_dist, distance_meters;
+    #define METERS_PER_DEGREE_LATITUDE       (111133.0)
+    #define METERS_PER_DEGREE_LONGITUDE(lat) (111319.0 *cosd(lat))
+    ns_dist = fabs(new_loc.latitude - last_valid_loc.latitude) * METERS_PER_DEGREE_LATITUDE;
+    ew_dist = fabs(new_loc.longitude - last_valid_loc.longitude) * METERS_PER_DEGREE_LONGITUDE(new_loc.latitude);;
+    distance_meters = sqrt(ns_dist*ns_dist + ew_dist*ew_dist);
+
+    // debug print
+    printf("I %s: accuracy_m=%0.3f  distance_meters=%0.3f\n", 
+           progname, new_loc.accuracy_m, distance_meters);
 
     // update loc_hist file ...
     // - find location in database that is closest to current lat/long;
     // - if city is different than most recent entry in loc_file
     //   then add new entry to loc file, 
-    find_closest_loc_data(loc.latitude, loc.longitude, city, state, NULL, NULL);
+    char  city[MAX_NAME];
+    char  state[MAX_NAME];
+    find_closest_loc_data(new_loc.latitude, new_loc.longitude, city, state, NULL, NULL);
     if (city[0] != '\0' && strcmp(most_recent_loc_hist_city(), city) != 0) {
         add_entry_to_loc_hist(city, state);
     }
 
     // append this fix, including meters traveled since the previous one
-    add_entry_to_loc_hist2(loc.latitude, loc.longitude, distance_meters);
+    add_entry_to_loc_hist2(new_loc.latitude, new_loc.longitude, distance_meters);
+
+    // save new loc data for later comparison
+    last_valid_loc = new_loc;
 }
 
 // -----------------  PROCESS REQ  ----------------------------------
