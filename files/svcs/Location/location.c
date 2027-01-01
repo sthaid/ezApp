@@ -18,6 +18,9 @@
 // defines
 #define CREATE_IF_NEEDED true
 
+#define METERS_PER_DEGREE_LATITUDE       (111133.0)
+#define METERS_PER_DEGREE_LONGITUDE(lat) (111319.0 *cosd(lat))
+
 // variables
 loc_hist_t  *loc_hist;
 loc_hist2_t *loc_hist2;
@@ -170,8 +173,6 @@ void periodic_processing(void)
 
     // determine distance from the last_valid_loc to new_loc
     double ns_dist, ew_dist, distance_meters;
-    #define METERS_PER_DEGREE_LATITUDE       (111133.0)
-    #define METERS_PER_DEGREE_LONGITUDE(lat) (111319.0 *cosd(lat))
     ns_dist = fabs(new_loc.latitude - last_valid_loc.latitude) * METERS_PER_DEGREE_LATITUDE;
     ew_dist = fabs(new_loc.longitude - last_valid_loc.longitude) * METERS_PER_DEGREE_LONGITUDE(new_loc.latitude);;
     distance_meters = sqrt(ns_dist*ns_dist + ew_dist*ew_dist);
