@@ -11,15 +11,8 @@
 #include "svcs/Location/location.h"
 
 // xxx 
-// - tapping without motion causes ReCtr to appear
 // - improve throw away outliers, in Location svc
-
-// xxx done, retest these on Android
-// - check timing prints on Android
-// - display red marker at start point 
-// - selecting start time should be current time
-// - bearing is flashing negative number
-// - bearing display is 0.000 m   should be mi.
+// - tapping without motion causes ReCtr to appear
 
 //
 // defines
@@ -34,6 +27,7 @@
 #define EVID_SET_TARGET_SELECTION   5
 #define EVID_CLR_TARGET             6
 #define EVID_SET_MAP_CTR_ENABLE     7
+#define EVID_MAP_SCALE_RESET        8
 
 // the map width and height must be the same to support map rotation
 #define MAP_WH     1500            // map width and height
@@ -214,7 +208,7 @@ int initialize(char *err_str)
         params.last_day           = last_day;
         params.track_start_secs   = 0;
         params.track_end_secs     = INVALID_NUMBER;
-        params.map_height_miles   = 1.5;
+        params.map_height_miles   = DFLT_MAP_HEIGHT_MILES;
         params.map_lock_north     = false;
         params.tgt_lat            = INVALID_NUMBER;
         params.tgt_lon            = INVALID_NUMBER;
@@ -231,7 +225,7 @@ int initialize(char *err_str)
         params.last_day         = util_get_numeric_param(data_dir, "last_day",         lh2->last_day);
         params.track_start_secs = util_get_numeric_param(data_dir, "track_start_secs", 0);
         params.track_end_secs   = util_get_numeric_param(data_dir, "track_end_secs",   INVALID_NUMBER);
-        params.map_height_miles = util_get_numeric_param(data_dir, "map_height_miles", 1.5);
+        params.map_height_miles = util_get_numeric_param(data_dir, "map_height_miles", DFLT_MAP_HEIGHT_MILES);
         params.map_lock_north   = util_get_numeric_param(data_dir, "map_lock_north",   false);
         params.tgt_lat          = util_get_numeric_param(data_dir, "tgt_lat",          INVALID_NUMBER);
         params.tgt_lon          = util_get_numeric_param(data_dir, "tgt_lon",          INVALID_NUMBER);
@@ -592,6 +586,14 @@ void display(void)
             sdlx_register_event(loc, EVID_SET_MAP_CTR_ENABLE);
         }
 
+        // register event to reset the map scale
+        if (params.map_height_miles != DFLT_MAP_HEIGHT_MILES) {
+            loc = sdlx_render_printf_ex(sdlx_win_width-8*sdlx_char_width_dflt, MAP_YB-sdlx_char_height_dflt,
+                                        FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE,
+                                        "RstScale");
+            sdlx_register_event(loc, EVID_MAP_SCALE_RESET);
+        }
+
         // register EVID_QUIT in the control events region
         sdlx_register_control_events(0, NULL, 0, NULL, EVID_QUIT, "X");
 
@@ -621,6 +623,9 @@ void display(void)
             show_file(data_dir, "README");
             break;
         case EVID_MOTION: {
+            if (event.u.motion.y > MAP_YB) {
+                break;
+            }
             double xrel = event.u.motion.xrel * cosd(map_heading) - 
                           event.u.motion.yrel * sind(map_heading);
             double yrel = event.u.motion.xrel * sind(map_heading) + 
@@ -657,13 +662,10 @@ void display(void)
             last_secs = LAST_LOC_SECS;
             
             // get user input for hours, minutes, seconds (minutes and seconds are optional)
-            // note: '.' is used instead of ':' because the Android numeric keypad
-            //       does not contain ':'  xxx is there a setting to adjust this?
-            //                             xxx maybe use TYPE_CLASS_DATETIME
-            sprintf(dflt, "%02d.%02d.%02d", now_hour, now_minute, now_sec);
-            s = sdlx_get_input_str("Start hh.mm.ss", true, dflt);
+            sprintf(dflt, "%02d:%02d:%02d", now_hour, now_minute, now_sec);
+            s = sdlx_get_input_str("Start hh:mm:ss", dflt, KEYBD_TYPE_TIME);
             input_hours = input_minutes = input_secs = 0;
-            cnt = sscanf(s, "%d.%d.%d", &input_hours, &input_minutes, &input_secs);
+            cnt = sscanf(s, "%d:%d:%d", &input_hours, &input_minutes, &input_secs);
             if (cnt < 1 ) {
                 break;
             }
@@ -701,19 +703,19 @@ void display(void)
             last_secs = LAST_LOC_SECS;
             
             // get user input, either:
-            // . '-': params.track_end_secs will be set to INVALID_NUMBER, 
+            // . '0': params.track_end_secs will be set to INVALID_NUMBER, 
             //        causing the display of loc points to be through the last
             //        location sample
             // . hours.minutes.seconds (minutes and seconds optional
-            sprintf(dflt, "%02d.%02d.%02d", now_hour, now_minute, now_sec);
-            s = sdlx_get_input_str("End hh.mm.ss or '-'", true, dflt);
-            if (s[0] == '-') {
+            sprintf(dflt, "%02d:%02d:%02d", now_hour, now_minute, now_sec);
+            s = sdlx_get_input_str("End hh:mm:ss or\n'0' for auto update", dflt, KEYBD_TYPE_TIME);
+            if (strcmp(s, "0") == 0) {
                 params.track_end_secs = INVALID_NUMBER;
                 util_set_numeric_param(data_dir, "track_end_secs", params.track_end_secs);
                 break;
             }
             input_hours = input_minutes = input_secs = 0;
-            cnt = sscanf(s, "%d.%d.%d", &input_hours, &input_minutes, &input_secs);
+            cnt = sscanf(s, "%d:%d:%d", &input_hours, &input_minutes, &input_secs);
             if (cnt < 1 ) {
                 break;
             }
@@ -755,6 +757,10 @@ void display(void)
             break;
         case EVID_SET_MAP_CTR_ENABLE:
             map_ctr_enabled = true;
+            break;
+        case EVID_MAP_SCALE_RESET:
+            params.map_height_miles = DFLT_MAP_HEIGHT_MILES;
+            util_set_numeric_param(data_dir, "map_height_miles", params.map_height_miles);
             break;
         case EVID_QUIT:
             end_program = true;

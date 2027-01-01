@@ -224,14 +224,14 @@ void process_event(sdlx_event_t *ev, sdlx_audio_state_t *as)
         char str[100], *input;
         idx = ev->event_id - EVID_DELETE_FILE;
         sprintf(str, "DEL %s (y/n)", files_noext[idx]);
-        input = sdlx_get_input_str(str, false, "y");
+        input = sdlx_get_input_str(str, "y", KEYBD_TYPE_TEXT);
         if (strcasecmp(input, "y") == 0) {
             util_delete_file(files_dir, files[idx]);
         }
     } else if (ev->event_id >= EVID_RENAME_FILE && ev->event_id < EVID_RENAME_FILE+MAX_FILES) {
         // rename the selected file
         int idx = ev->event_id - EVID_RENAME_FILE;
-        char *input = sdlx_get_input_str("RecordedFileName", false, NULL);
+        char *input = sdlx_get_input_str("RecordedFileName", NULL, KEYBD_TYPE_TEXT);
         char  new_name[100];
         if (input[0] != '\0') {
             sprintf(new_name, "%s.mp3", input);
@@ -550,7 +550,7 @@ void rename_recording_mp3(void)
 
     // get new file name
     dflt_new_name = get_new_mp3_filename_noext();
-    input = sdlx_get_input_str("RecordedFileName", false, dflt_new_name);
+    input = sdlx_get_input_str("RecordedFileName", dflt_new_name, KEYBD_TYPE_TEXT);
 
     // if new file name is provided then
     //   rename recording.mp3 to the new file name

@@ -679,11 +679,11 @@ void Sdlx_get_input_str(struct ParseState *Parser, struct Value *ReturnValue,
         struct Value **Param, int NumArgs)
 {
     char *prompt         = (char *)Param[0]->Val->Pointer;
-    bool  numeric_keybd  = (bool)Param[1]->Val->Integer;
-    char *dflt_input_str = (char *)Param[2]->Val->Pointer;
+    char *dflt_input_str = (char *)Param[1]->Val->Pointer;
+    int   keybd_type     = (int)Param[2]->Val->Integer;
 
     char * retval;
-    retval = sdlx_get_input_str(prompt, numeric_keybd, dflt_input_str);
+    retval = sdlx_get_input_str(prompt, dflt_input_str, keybd_type);
     ReturnValue->Val->Pointer = retval;
 }
 
@@ -790,7 +790,7 @@ struct LibraryFunction SdlFunctions[] = {
 
     // misc
     { Sdlx_show_toast,               "void sdlx_show_toast(char *message);" },
-    { Sdlx_get_input_str,            "char *sdlx_get_input_str(char *prompt, bool numeric_keybd, char *dflt_input_str);" },
+    { Sdlx_get_input_str,            "char *sdlx_get_input_str(char *prompt, char *dflt_input_str, int keybd_type);" },
     { Sdlx_vibrate,                  "void sdlx_vibrate(double strength, int duration_ms);" },
 
     { NULL, NULL } };
@@ -951,6 +951,11 @@ typedef struct { \n\
         } pinch; \n\
     } u; \n\
 } sdlx_event_t; \n\
+/* keybd types */ \n\
+#define KEYBD_TYPE_TEXT     0 \n\
+#define KEYBD_TYPE_NUMERIC  1 \n\
+#define KEYBD_TYPE_DATE     2 \n\
+#define KEYBD_TYPE_TIME     3 \n\
 ";
 
 // ----------------------------------------------------------------------

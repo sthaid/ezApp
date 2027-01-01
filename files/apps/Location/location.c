@@ -372,7 +372,7 @@ void settings(void)
         case EVID_ADD_COUNTRY: {
             char *country_code;
 
-            country_code = sdlx_get_input_str("2 Char Country Code", false, NULL);
+            country_code = sdlx_get_input_str("2 Char Country Code", NULL, KEYBD_TYPE_TEXT);
             if (strlen(country_code) != 2) {
                 snprintf(msg, sizeof(msg), "cc must be 2 chars");
                 msg_time = util_microsec_timer();
@@ -403,7 +403,7 @@ void settings(void)
             char prompt[50], *yn;
 
             sprintf(prompt, "Delete %s (y/n)", countries[idx]);
-            yn = sdlx_get_input_str(prompt, false, "y");
+            yn = sdlx_get_input_str(prompt, "y", KEYBD_TYPE_TEXT);
             if (yn[0] != 'y' && yn[0] != 'Y') {
                 snprintf(msg, sizeof(msg), "cancelled");
                 msg_time = util_microsec_timer();
@@ -428,7 +428,7 @@ void settings(void)
         case EVID_CLEAR_HISTORY: {
             char *yn;
 
-            yn = sdlx_get_input_str("Clear History (y/n)", false, "y");
+            yn = sdlx_get_input_str("Clear History (y/n)", "y", KEYBD_TYPE_TEXT);
             if (yn[0] != 'y' && yn[0] != 'Y') {
                 snprintf(msg, sizeof(msg), "cancelled");
                 msg_time = util_microsec_timer();

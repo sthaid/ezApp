@@ -317,7 +317,7 @@ void start_from_input(void)
 
     input = sdlx_get_input_str(
         "Minutes or min.sec\n(seconds optional)\nExample: 5 or 5.30",
-        true, NULL);
+        NULL, KEYBD_TYPE_NUMERIC);
     if (input[0] == '\0') {
         sdlx_show_toast("Canceled");
         return;

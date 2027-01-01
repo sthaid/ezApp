@@ -101,6 +101,10 @@ static void page_17_draw(void);
 static void page_18_init(void);
 static void page_18_draw(void);
 
+static void page_19_init(void);
+static void page_19_draw(void);
+static void page_19_process_event(sdlx_event_t *event);
+
 // -----------------  MAIN  ------------------------------------------
 
 int main(int argc, char **argv)
@@ -177,6 +181,7 @@ char *page_title[] = {     // Page
         "Profile",         //  16
         "Spectrum",        //  17
         "Print",           //  18
+        "Keybd",           //  19
             };
 static int pagenum = 0;
 
@@ -203,6 +208,7 @@ static void page_hndlr()
     case 15: page_15_init(); break;
     case 16: page_16_init(); break;
     case 18: page_18_init(); break;
+    case 19: page_19_init(); break;
     }
 
     while (true) {
@@ -244,6 +250,7 @@ static void page_hndlr()
         case 16: page_16_draw(); break;
         case 17: page_17_draw(); break;
         case 18: page_18_draw(); break;
+        case 19: page_19_draw(); break;
         default:
             printf("E %s: invalid pagenum %d\n", progname, pagenum);
             end_program = true;
@@ -311,6 +318,7 @@ static void page_hndlr()
         case 12: page_12_process_event(&event); break;
         case 14: page_14_process_event(&event); break;
         case 15: page_15_process_event(&event); break;
+        case 19: page_19_process_event(&event); break;
         }
     }
 
@@ -443,7 +451,7 @@ static void page_0_process_event(sdlx_event_t *ev)
         break;
     case EVID_CRASH: {
         static int *null_ptr = (void*)1;
-        char *yn = sdlx_get_input_str("Crash EZAPP (y/n)", false, NULL);
+        char *yn = sdlx_get_input_str("Crash EZAPP (y/n)", NULL, KEYBD_TYPE_TEXT);
         bool do_crash = (strcasecmp(yn, "y") == 0);
         sdlx_show_toast(do_crash ? "CRASHING EZAPP" : "ABORTED");
         if (do_crash) {
@@ -547,7 +555,7 @@ static void page_1_process_event(sdlx_event_t *event)
         }
         break;
     case EVID_GOTO:
-        char *s = sdlx_get_input_str("base_cp", true, NULL);
+        char *s = sdlx_get_input_str("base_cp", NULL, KEYBD_TYPE_TEXT);
         sscanf(s, "%x", &base_cp);
         base_cp = base_cp & ~0xff;
         break;
@@ -1110,7 +1118,7 @@ static void page_7_process_event(sdlx_event_t *ev)
         } else if (ev->event_id == EVID_AUDIO_PLAY_TONE_FREQ_DOWN) {
             tone_freq -= 100;
         } else if (ev->event_id == EVID_AUDIO_PLAY_TONE_GET_FREQ) {
-            str = sdlx_get_input_str("Frequency", true, NULL);
+            str = sdlx_get_input_str("Frequency", NULL, KEYBD_TYPE_NUMERIC);
             if (sscanf(str, "%d", &tone_freq) != 1) {
                 break;
             }
@@ -2040,4 +2048,51 @@ static void page_18_draw(void)
                               "          ");
         sdlx_render_printf(0, ROW2Y(3), "%ld", num);
     }
+}
+
+// -----------------  PAGE 19: KEYBOARD  ----------------------
+
+#define EVID_KEYBD_TEXT    10
+#define EVID_KEYBD_NUMERIC 11
+#define EVID_KEYBD_DATE    12
+#define EVID_KEYBD_TIME    13
+
+static char input_str[100];
+
+static void page_19_init(void)
+{
+    input_str[0] = '\0';
+}
+
+static void page_19_draw(void)
+{
+    reg_event_str(0, ROW2Y(2), COLOR_LIGHT_BLUE, "TEXT", EVID_KEYBD_TEXT);
+    reg_event_str(0, ROW2Y(4), COLOR_LIGHT_BLUE, "NUMBERIC", EVID_KEYBD_NUMERIC);
+    reg_event_str(0, ROW2Y(6), COLOR_LIGHT_BLUE, "DATE", EVID_KEYBD_DATE);
+    reg_event_str(0, ROW2Y(8), COLOR_LIGHT_BLUE, "TIME", EVID_KEYBD_TIME);
+
+    sdlx_render_printf(0, ROW2Y(11), "%s", input_str);
+}
+
+static void page_19_process_event(sdlx_event_t *event)
+{
+    char *instr;
+    char *prompt = "prompt line 1\nprompt line 2\nprompt line 3";
+
+    switch (event->event_id) {
+    case EVID_KEYBD_TEXT:
+        instr = sdlx_get_input_str(prompt, "hello world", KEYBD_TYPE_TEXT);
+        break;
+    case EVID_KEYBD_NUMERIC:
+        instr = sdlx_get_input_str(prompt, "-1.234", KEYBD_TYPE_NUMERIC);
+        break;
+    case EVID_KEYBD_DATE:
+        instr = sdlx_get_input_str(prompt, "01/01/2027", KEYBD_TYPE_DATE);
+        break;
+    case EVID_KEYBD_TIME:
+        instr = sdlx_get_input_str(prompt, "01:02:03", KEYBD_TYPE_TIME);
+        break;
+    }
+
+    strcpy(input_str, instr);
 }

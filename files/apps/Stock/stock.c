@@ -937,7 +937,7 @@ void enter_ticker(void)
     char *input;
     char tmp[100];
 
-    input = sdlx_get_input_str("Ticker Symbol", false, NULL);
+    input = sdlx_get_input_str("Ticker Symbol", NULL, KEYBD_TYPE_TEXT);
     if (input[0] == '\0') {
         sdlx_show_toast("Canceled");
         return;

@@ -120,12 +120,23 @@ void sdlx_quit(int subsys)
 
 // -----------------  GET INPUT STR  ----------------------
 
-char *sdlx_get_input_str(char *prompt, bool numeric_keybd, char *dflt_input_str)
+void display_add_key(int idx, char key, sdlx_color_t bg_color);
+
+char *sdlx_get_input_str(char *prompt, char *dflt_input_str, int keybd_type)
 {
+    #define MAX_ADD_KEY          4
+    #define EVID_CLEAR_INPUT_STR 100
+    #define EVID_ADD_KEY         101  // 101 to 104
+
+    #define ADD_KEY_HIGHLIGHT_MS  100
+
     static char        input[100];
     int                max_input, row;
     sdlx_loc_t        *loc;
     sdlx_event_t       event;
+    char               add_key[MAX_ADD_KEY];
+    long               add_key_highlight_usec[MAX_ADD_KEY];
+    int                cursor_x, cursor_y;
 
     // init
     memset(input, 0, sizeof(input));
@@ -133,22 +144,55 @@ char *sdlx_get_input_str(char *prompt, bool numeric_keybd, char *dflt_input_str)
         strcpy(input, dflt_input_str);
     }
     max_input = strlen(input);
+    memset(add_key, 0, sizeof(add_key));
+    memset(add_key_highlight_usec, 0, sizeof(add_key_highlight_usec));
 
     // init text input properties
 #ifdef ANDROID
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
     SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
-    if (numeric_keybd == false) {
-        // use full keyboard; enable SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_VISIBLE to
-        // prevent Android from modifying the keyboard input
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_TYPE_NUMBER, SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_VISIBLE);
-    } else {
-        // use numeric keypad: notes - 
-        //   2    = TYPE_CLASS_NUMBER
-        //   8192 = TYPE_NUMBER_FLAG_DECIMAL
-        //   4096 = TYPE_NUMBER_FLAG_SIGNED  (not working well in conjunction with TYPE_NUMBER_FLAG_DECIMAL)
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER, 2 | 8192);
+
+    // combine one class with one variation (and any applicable flags)
+    // note: that TYPE_NUMBER_FLAG_DECIMAL and TYPE_NUMBER_FLAG_SIGNED 
+    //       do not work well togethor, so that is avoided by adding 
+    //       additiona '-' key above the Android numeric keyboard
+    #define TYPE_CLASS_NUMBER                    0x0002
+    #define TYPE_NUMBER_FLAG_DECIMAL             0x2000
+    #define TYPE_NUMBER_FLAG_SIGNED              0x1000
+
+    #define TYPE_CLASS_TEXT                      0x0001
+    #define TYPE_TEXT_VARIATION_VISIBLE_PASSWORD 0x0090
+    #define TYPE_TEXT_FLAG_NO_SUGGESTIONS        0x00080000
+
+    #define TYPE_CLASS_DATETIME                  0x0004
+    #define TYPE_DATETIME_VARIATION_DATE         0x0010
+    #define TYPE_DATETIME_VARIATION_TIME         0x0020
+
+    switch (keybd_type) {
+    case KEYBD_TYPE_NUMERIC:
+        add_key[0] = '-';
+        SDL_SetNumberProperty(
+            props, SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER,
+            TYPE_CLASS_NUMBER | TYPE_NUMBER_FLAG_DECIMAL);
+        break;
+    case KEYBD_TYPE_DATE:
+        add_key[0] = '/';
+        SDL_SetNumberProperty(
+            props, SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER,
+            TYPE_CLASS_DATETIME | TYPE_DATETIME_VARIATION_DATE);
+        break;
+    case KEYBD_TYPE_TIME:
+        SDL_SetNumberProperty(
+            props, SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER,
+            TYPE_CLASS_DATETIME | TYPE_DATETIME_VARIATION_TIME);
+        break;
+    case KEYBD_TYPE_TEXT:
+    default:
+        SDL_SetNumberProperty(
+            props, SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER,
+            TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        break;
     }
 #else  // Linux
     SDL_PropertiesID props = SDL_CreateProperties();
@@ -171,18 +215,58 @@ char *sdlx_get_input_str(char *prompt, bool numeric_keybd, char *dflt_input_str)
             row += nearbyint((double)loc->h / sdlx_char_height_dflt);
         }
 
-        // display input value string
+        // display input value string; use 2 lines if needed
         row += 1;
-        loc = sdlx_render_printf_ex(0, ROW2Y(row), FONT_NORMAL, COLOR_WHITE, FLAG_NONE, "? %s", input);
-        if ((util_microsec_timer() / 500000) & 1) {
-            sdlx_render_printf_ex(loc->x+loc->w, loc->y, FONT_NORMAL, COLOR_WHITE, FLAG_NONE, "%s", "_");
+        if (max_input <= 16) {
+            loc = sdlx_render_printf_ex(0, ROW2Y(row), FONT_NORMAL, COLOR_WHITE, FLAG_NONE, "? %s", input);
+            if (max_input < 16) {
+                cursor_x = loc->x + loc->w;
+                cursor_y = loc->y;
+            } else {
+                cursor_x = 0;
+                cursor_y = ROW2Y(row+1);
+            }
+        } else {
+            char tmp_s[30];
+            memcpy(tmp_s, input, 16);
+            tmp_s[16] = '\0';
+            sdlx_render_printf_ex(0, ROW2Y(row), FONT_NORMAL, COLOR_WHITE, FLAG_NONE, "? %s", tmp_s);
+            loc = sdlx_render_printf_ex(0, ROW2Y(row+1), FONT_NORMAL, COLOR_WHITE, FLAG_NONE, "%s", input+16);
+            cursor_x = loc->x + loc->w;
+            cursor_y = loc->y;
         }
+        if ((util_microsec_timer() / 500000) & 1) {
+            sdlx_render_printf_ex(cursor_x, cursor_y, FONT_NORMAL, COLOR_WHITE, FLAG_NONE, "%s", "_");
+        }
+
+        // register event to clear the input string
+        loc = sdlx_render_printf_ex(sdlx_win_width - 1.5 * sdlx_char_width_dflt, ROW2Y(row), 
+                                    FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE, "%s", "X");
+        sdlx_register_event(loc, EVID_CLEAR_INPUT_STR);
 
         // register cancel event;
         // this event is needed to deal with the keybd being dismissed
-        row += 2;
+        row += 3;
         loc = sdlx_render_printf_ex(0, ROW2Y(row), FONT_NORMAL, COLOR_LIGHT_BLUE, FLAG_NONE, "Cancel");
         sdlx_register_event(loc, EVID_QUIT);
+
+        // register events for adding keys that are not provided by the selected keyboard
+        for (int idx = 0; idx < MAX_ADD_KEY; idx++) {
+            if (add_key[idx] == '\0') {
+                continue;
+            }
+
+            if (add_key_highlight_usec[idx] == 0) {
+                display_add_key(idx, add_key[idx], COLOR_WHITE);
+            } else {
+                display_add_key(idx, add_key[idx], COLOR_LIGHT_GRAY);
+                if (util_microsec_timer() > 
+                    add_key_highlight_usec[idx] + (ADD_KEY_HIGHLIGHT_MS * 1000))
+                {
+                    add_key_highlight_usec[idx] = 0;
+                }
+            }
+        }
 
         // register for keyboard events
         sdlx_register_event(NULL, EVID_KEYBD);
@@ -191,7 +275,7 @@ char *sdlx_get_input_str(char *prompt, bool numeric_keybd, char *dflt_input_str)
         sdlx_display_present();
 
         // wait for event
-        sdlx_get_event(100000, &event);
+        sdlx_get_event(10000, &event);
         if (event.event_id == -1) {
             continue;
         }
@@ -215,6 +299,16 @@ char *sdlx_get_input_str(char *prompt, bool numeric_keybd, char *dflt_input_str)
                 // <cr> char: done with input, break out of loop
                 break;
             }
+        } else if (event.event_id == EVID_CLEAR_INPUT_STR) {
+            max_input = 0;
+            input[max_input] = '\0';
+        } else if (event.event_id >= EVID_ADD_KEY && event.event_id < EVID_ADD_KEY+MAX_ADD_KEY) {
+            int idx = event.event_id - EVID_ADD_KEY;
+            if (max_input < sizeof(input)) {
+                input[max_input++] = add_key[idx];
+                input[max_input] = '\0';
+                add_key_highlight_usec[idx] = util_microsec_timer();
+            }
         } else if (event.event_id == EVID_QUIT) {
             input[0] = '\0';
             break;
@@ -227,6 +321,28 @@ char *sdlx_get_input_str(char *prompt, bool numeric_keybd, char *dflt_input_str)
 
     // return input string
     return input;
+}
+
+void display_add_key(int idx, char key, sdlx_color_t bg_color)
+{
+    #define KEY_SPACING 20
+    #define KEY_W       ((sdlx_win_width - 5 * KEY_SPACING) / 4)
+    #define KEY_H       (0.6 * KEY_W)
+    #define FONT_ID     15
+
+    sdlx_loc_t loc;
+    int x = KEY_SPACING + idx * (KEY_W + KEY_SPACING);
+    int y = 900;
+
+    sdlx_render_fill_rect(x, y, KEY_W, KEY_H, bg_color);
+    sdlx_render_printf_ex(
+        x + KEY_W / 2, y + KEY_H / 2,
+        FONT_ID, COLOR_BLACK, FLAG_XY_CTR, "%c", key);
+    loc.x = x;
+    loc.y = y;
+    loc.w = KEY_W;
+    loc.h = KEY_H;
+    sdlx_register_event(&loc, EVID_ADD_KEY+idx);
 }
 
 // -----------------  MISC ROUTINES NOT MADE AVAILABLE IN PICOC  ---------------------- 

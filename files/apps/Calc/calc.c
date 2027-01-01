@@ -534,14 +534,14 @@ void settings(void)
             break;
         case EVID_SET_VIBRATE_STRENGTH:
             sprintf(dflt, "%0.2f", vibrate.strength);
-            s = sdlx_get_input_str("Strength", true, dflt);
+            s = sdlx_get_input_str("Strength", dflt, KEYBD_TYPE_NUMERIC);
             sscanf(s, "%lf", &vibrate.strength);
             vibrate.strength = clip(vibrate.strength, 0, 1);
             util_set_numeric_param(data_dir, "strength", vibrate.strength);
             break;
         case EVID_SET_VIBRATE_DURATION_MS:
             sprintf(dflt, "%d", vibrate.duration_ms);
-            s = sdlx_get_input_str("Duration_ms", true, dflt);
+            s = sdlx_get_input_str("Duration_ms", dflt, KEYBD_TYPE_NUMERIC);
             sscanf(s, "%d", &vibrate.duration_ms);
             vibrate.duration_ms = clip(vibrate.duration_ms, 10, 500);
             util_set_numeric_param(data_dir, "duration_ms", vibrate.duration_ms);

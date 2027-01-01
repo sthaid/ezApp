@@ -391,7 +391,7 @@ void settings(void)
         // process events
         switch (event.event_id) {
         case EVID_STEP_LEN:
-            str = sdlx_get_input_str("step_len", true, NULL);
+            str = sdlx_get_input_str("step_len", NULL, KEYBD_TYPE_NUMERIC);
             if (sscanf(str, "%lf", &value) == 1) {
                 params.step_len = value;
                 util_set_numeric_param(data_dir, "step_len", params.step_len);

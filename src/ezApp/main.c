@@ -948,7 +948,7 @@ static void settings(void)
         case EVID_DEVEL_PORT: {
             char *str; 
             int cnt, port;
-            str = sdlx_get_input_str("Port\n1024 - 49151", true, NULL);
+            str = sdlx_get_input_str("Port\n1024 - 49151", NULL, KEYBD_TYPE_NUMERIC);
             if (strlen(str) == 0) {
                 sdlx_show_toast("Cancelled");
                 break;
@@ -968,7 +968,7 @@ static void settings(void)
             break; }
         case EVID_DEVEL_PASSWORD: {
             char *str; 
-            str = sdlx_get_input_str("Password\nMin Length 4", false, params.devel_password);
+            str = sdlx_get_input_str("Password\nMin Length 4", params.devel_password, KEYBD_TYPE_TEXT);
             if (strlen(str) == 0) {
                 sdlx_show_toast("Cancelled");
                 break;
@@ -1018,7 +1018,7 @@ static void settings(void)
                     "files will be lost\n"
                     "\n"
                     "Reset y/n", 
-                    false, NULL);
+                    NULL, KEYBD_TYPE_TEXT);
             if (strcasecmp(str, "y") != 0) {
                 sdlx_show_toast("Cancelled");
                 break;
@@ -1085,7 +1085,7 @@ static double get_number(char *prompt_arg, double min, double max)
 
     sprintf(prompt, "%s\n%0.1f - %0.1f", prompt_arg, min, max);
 
-    input_str = sdlx_get_input_str(prompt, true, NULL);
+    input_str = sdlx_get_input_str(prompt, NULL, KEYBD_TYPE_NUMERIC);
     if (sscanf(input_str, "%lf", &number) != 1) {
         return INVALID_NUMBER;
     }

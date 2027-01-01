@@ -637,10 +637,12 @@ void sdlx_show_toast(char *message);
 
 // Read input text string from user.
 // The return value points to a static variable, and must not be freed.
-// When numeric_keybd is true the Android numeric keyboard is displayed,
-// when false, the full keyboard is displayed.
 // The prompt arg can contain newline characters.
-char *sdlx_get_input_str(char *prompt_optional, bool numeric_keybd, char *dflt_input_str_optional);
+#define KEYBD_TYPE_TEXT     0
+#define KEYBD_TYPE_NUMERIC  1
+#define KEYBD_TYPE_DATE     2
+#define KEYBD_TYPE_TIME     3
+char *sdlx_get_input_str(char *prompt_optional, char *dflt_input_str_optional, int keybd_type);
 
 // Vibrate device. Strength arg range is 0 to 1.
 void sdlx_vibrate(double strength, int duration_ms);
