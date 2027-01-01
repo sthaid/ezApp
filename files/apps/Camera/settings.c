@@ -84,7 +84,7 @@ void settings(void)
             char *str;
             int cnt;
 
-            str = sdlx_get_input_str(NULL, NULL, KEYBD_TYPE_NUMBERIC);
+            str = sdlx_get_input_str(NULL, NULL, KEYBD_TYPE_NUMERIC);
             if (strlen(str) == 0) {
                 sdlx_show_toast("Cancelled");
                 break;
