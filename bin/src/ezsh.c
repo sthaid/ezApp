@@ -811,8 +811,7 @@ int run_android_get_cmd(char *src, char *dest)
         printf("%s - ERROR: Android file does not exist\n", log_filename);
         fclose(filefp);
         unlink(dest_path);
-        recon_needed = true;
-        return -EINVAL;
+        goto get_response_from_android;
     }
 
     // copy the file data provided from Android to the dest_path file on devel PC
@@ -827,6 +826,7 @@ int run_android_get_cmd(char *src, char *dest)
     }
 
     // get response from Android
+get_response_from_android:
     rc = get_str(sockfp, s, sizeof(s));
     if (rc != 0) {
         printf("%s - ERROR: failed to recv status from Android\n", log_filename);
