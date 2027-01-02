@@ -12,7 +12,15 @@
 
 // xxx 
 // - improve throw away outliers, in Location svc
+//   - make filter selectable, or maybe no filter needed
 // - tapping without motion causes ReCtr to appear
+// - selecting start time should center
+// - reset width ctrl interferes with bearing
+// - check the entering 0 code
+// - check where auto ctr mode is being cleared
+// - full review
+// - is error message displayed when the day changes OR if no data on a day
+// - tapping north lock reenables reset ctr
 
 //
 // defines
