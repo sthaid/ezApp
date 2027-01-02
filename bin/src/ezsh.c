@@ -647,7 +647,7 @@ int run_android_put_cmd(char *src, char *dest)
 
     // get size of src file
     data_len = file_size(src);
-    if (data_len == 0) {
+    if (data_len < 0) {
         printf("%s - ERROR: failed to get file_size, %s\n", log_filename, strerror(errno));
         return -EINVAL;
     }
@@ -807,7 +807,7 @@ int run_android_get_cmd(char *src, char *dest)
         recon_needed = true;
         return -EINVAL;
     }
-    if (data_len == 0) {
+    if (data_len < 0) {
         printf("%s - ERROR: Android file does not exist\n", log_filename);
         fclose(filefp);
         unlink(dest_path);
@@ -1106,7 +1106,7 @@ long file_size(char *path)
     int rc;
 
     rc = stat(path, &statbuf);
-    return (rc == 0 ? statbuf.st_size : 0);
+    return (rc == 0 ? statbuf.st_size : -1);
 }
 
 void print_cmd_status(int status, char *cmdline)
@@ -1145,7 +1145,15 @@ int copy(FILE *dest_fp, FILE *src_fp, long total_len, char *log_filename)
 
     #define MAX_BUFF (16 * MB)
 
-    buff = malloc(MAX_BUFF);
+    if (total_len < 0) {
+        return -EINVAL;
+    }
+
+    if (total_len == 0) {
+        return 0;
+    }
+
+    buff = malloc(total_len < MAX_BUFF ? total_len : MAX_BUFF);
     if (buff == NULL) {
         return -EINVAL;
     }

@@ -1293,7 +1293,16 @@ static int copy(FILE *dest_fp, FILE *src_fp, long data_len)
     #define MB 0x100000
     #define MAX_BUFF (16 * MB)
 
-    buff = malloc(MAX_BUFF);
+    if (data_len < 0) {
+        ERROR("invalid data_len %ld\n", data_len);
+        return -1;
+    }
+
+    if (data_len == 0) {
+        return 0;
+    }
+
+    buff = malloc(data_len < MAX_BUFF ? data_len : MAX_BUFF);
     if (buff == NULL) {
         return -1;
     }
@@ -1434,8 +1443,8 @@ static int process_req_thread(void *cx)
 
             // read data_len from sockfp
             p = get_str(sockfp, str, sizeof(str));
-            if (p == NULL || sscanf(str, "data_len %ld", &data_len) != 1) {
-                ERROR("failed to get data_len\n");
+            if (p == NULL || sscanf(str, "data_len %ld", &data_len) != 1 || data_len < 0) {
+                ERROR("failed to get data_len, or got data_len < 0\n");
                 goto disconnect;
             }
 
@@ -1473,9 +1482,9 @@ static int process_req_thread(void *cx)
             rc = put_fmt(sockfp, "data_len %ld\n", data_len);
             if (rc != 0) goto disconnect;
 
-            // if data_len is zero (probably because file does not exist)
+            // if data_len is < 0 (probably because file does not exist)
             // then complete cmd with error
-            if (data_len == 0) {
+            if (data_len < 0) {
                 ERROR("failed to get data_len for %s, %s\n", src_path, strerror(errno));
                 status = -EINVAL;
                 goto cmd_complete;

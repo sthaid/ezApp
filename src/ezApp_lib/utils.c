@@ -222,6 +222,7 @@ long util_file_mtime(char *dir, char *fn)
     return statbuf.st_mtim.tv_sec * 1000000L + statbuf.st_mtim.tv_nsec / 1000L;
 }
 
+// xxx check all callers, and doc
 long util_file_size(char *dir, char *fn)
 {
     char path[200];
@@ -231,7 +232,7 @@ long util_file_size(char *dir, char *fn)
     concat(dir, fn, path);
 
     rc = stat(path, &statbuf);
-    return (rc == 0 ? statbuf.st_size : 0);
+    return (rc == 0 ? statbuf.st_size : -1);
 }
 
 // -----------------  DIRECTORY UTILS  -----------------------
