@@ -379,7 +379,7 @@ void clear_loc_history(void)
 
 // -----------------  LOC_HIST2 SUPPORT  -----------------------------
 
-#define SYNC_INTVL_USECS (300 * 1000000000L)  // 5 minutes
+#define SYNC_INTVL_USECS (300 * 1000000L)  // 5 minutes
 
 void add_entry_to_loc_hist2(double latitude, double longitude, double distance_meters)
 {

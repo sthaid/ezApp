@@ -375,8 +375,9 @@ void *util_map_file(char *dir, char *file, int len_arg, bool create_if_needed, i
         goto done;  
     }
     addr = mmap(NULL, len, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
-    if (addr == NULL) {
+    if (addr == MAP_FAILED) {
         ERROR("mmap %s failed, %s\n", path, strerror(errno));
+        addr = NULL;
         close(fd);
         goto done;  
     }
@@ -414,16 +415,29 @@ void util_unmap_file(void *addr, int len_arg)
 void util_sync_file(void *addr, int len)
 {
     int           rc;
-    unsigned long first_page    = (unsigned long)addr & ~(PAGE_SIZE_16K-1);
-    unsigned long last_page     = ((unsigned long)addr + len - 1) & ~(PAGE_SIZE_16K-1);
-    void         *adjusted_addr = (void*)first_page;
-    int           adjusted_len  = last_page - first_page + PAGE_SIZE_16K;
+    unsigned long page_size;
+    unsigned long first_page;
+    unsigned long last_page;
+    void         *adjusted_addr;
+    size_t        adjusted_len;
 
-    //INFO("addr=%p len=0x%x - adj_addr=%p adj_len=0x%x\n", addr, len, adjusted_addr, adjusted_len);
+    if (addr == NULL || len <= 0) {
+        ERROR("invalid args, addr=%p len=%d\n", addr, len);
+        return;
+    }
+
+    page_size     = sysconf(_SC_PAGESIZE);
+    first_page    = (unsigned long)addr & ~(page_size-1);
+    last_page     = ((unsigned long)addr + len - 1) & ~(page_size-1);
+    adjusted_addr = (void*)first_page;
+    adjusted_len  = last_page - first_page + page_size;
+
+    //INFO("addr=%p len=0x%x - adj_addr=%p adj_len=0x%zx\n", addr, len, adjusted_addr, adjusted_len);
 
     rc = msync(adjusted_addr, adjusted_len, MS_SYNC);
     if (rc != 0) {
-        ERROR("msync failed, adj_addr=%p adj_len=0x%x, %s\n", adjusted_addr, adjusted_len, strerror(errno));
+        ERROR("msync failed, addr=%p len=0x%x adj_addr=%p adj_len=0x%zx, %s\n",
+              addr, len, adjusted_addr, adjusted_len, strerror(errno));
     }
 }
 
